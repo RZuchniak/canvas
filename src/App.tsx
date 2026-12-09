@@ -59,6 +59,8 @@ import {
 import type { Board, CanvasState as DomainState } from "./domain";
 import { parseInstanceInvite, parseInstanceSetup } from "./instances";
 import "./styles.css";
+import { Toaster } from "./components/Toaster";
+import { useMessageToast } from "./toast";
 
 // Preview-only switch for the sign-up gate states (see mock/DebugAccess.tsx).
 const DebugAccess =
@@ -370,6 +372,8 @@ export function App() {
   const [folderRequest, setFolderRequest] = useState(0);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
+  useMessageToast(state.error, actions.clearError);
+  useMessageToast(localError, () => setLocalError(""));
   const fileRef = useRef<HTMLInputElement>(null);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -1292,21 +1296,7 @@ export function App() {
         </Suspense>
       )}
       <TextDraftRecovery state={state} />
-      {(state.error || localError) && (
-        <div className="error-toast" role="alert">
-          <span>{localError || state.error}</span>
-          <button
-            className="icon-button"
-            aria-label="Dismiss error"
-            onClick={() => {
-              setLocalError("");
-              actions.clearError();
-            }}
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
+      <Toaster />
       {settings &&
         !showLanding &&
         !invitation &&

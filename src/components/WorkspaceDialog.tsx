@@ -10,7 +10,8 @@ import {
   Link2,
   LogIn,
   RotateCcw,
-  Server,
+  Gauge,
+  ShieldAlert,
   Settings2,
   UserPlus,
   Users,
@@ -18,11 +19,12 @@ import {
 } from "lucide-react";
 import { Modal } from "../App";
 import type { CanvasActions, CanvasState } from "../domain";
-import { OperatorPanel } from "./OperatorPanel";
+import { ServerLimits } from "./OperatorPanel";
+import { SecurityInbox } from "./SecurityInbox";
 import { parseInstanceInvite } from "../instances";
 import { collaboratorColor } from "../collab-colors";
 
-type Tab = "members" | "invites" | "general" | "server";
+type Tab = "members" | "invites" | "general" | "join" | "limits" | "reports";
 
 const initial = (name: string) => (name.trim()[0] || "?").toUpperCase();
 const roleName = (role: string) =>
@@ -63,19 +65,65 @@ export function WorkspaceDialog({
         (m.role === "admin" || m.role === "owner"),
     );
   const operator = !!state.admission?.admin;
-  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  const tabs: {
+    id: Tab;
+    label: string;
+    icon: React.ReactNode;
+    blurb: string;
+  }[] = [
     ...(workspace
       ? ([
-          { id: "members", label: "Members", icon: <Users size={16} /> },
-          { id: "invites", label: "Invitations", icon: <Link2 size={16} /> },
-          { id: "general", label: "General", icon: <Settings2 size={16} /> },
+          {
+            id: "members",
+            label: "Members",
+            icon: <Users size={16} />,
+            blurb:
+              "Everyone here can see the boards shared with the workspace.",
+          },
+          {
+            id: "invites",
+            label: "Invitations",
+            icon: <Link2 size={16} />,
+            blurb:
+              "Links that let someone join, each with its own role and expiry.",
+          },
+          {
+            id: "general",
+            label: "General",
+            icon: <Settings2 size={16} />,
+            blurb:
+              "The workspace name, boards left without an owner, and who owns it.",
+          },
         ] as const)
       : []),
+    {
+      id: "join",
+      label: "Join a workspace",
+      icon: <LogIn size={16} />,
+      blurb: workspace
+        ? "Paste an invitation an admin sent you to join another workspace."
+        : "You're in your personal workspace, which is just for you. Paste an invitation from an admin to join a team.",
+    },
     ...(operator
-      ? [{ id: "server" as const, label: "Server", icon: <Server size={16} /> }]
+      ? ([
+          {
+            id: "limits",
+            label: "Server limits",
+            icon: <Gauge size={16} />,
+            blurb:
+              "What this server stores, and the caps that apply to everyone on it.",
+          },
+          {
+            id: "reports",
+            label: "Security reports",
+            icon: <ShieldAlert size={16} />,
+            blurb: "Private reports sent through this server's reporting form.",
+          },
+        ] as const)
       : []),
   ];
-  const [tab, setTab] = useState<Tab>(tabs[0]?.id ?? "members");
+  const [tab, setTab] = useState<Tab>(tabs[0].id);
+  const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (fn: () => Promise<unknown>) => {
@@ -92,100 +140,118 @@ export function WorkspaceDialog({
   };
 
   const blocked = state.admission && !state.admission.admitted;
+  const people = workspace
+    ? state.members.filter((m) => m.workspaceId === workspace.id).length
+    : 0;
+  const select = (id: Tab) => {
+    setTab(id);
+    setError("");
+  };
   return (
     <Modal
       title={workspace ? workspace.name : "Workspaces"}
       onClose={busy ? undefined : close}
-      className="ws-modal"
+      className={`ws-modal${tabs.length > 1 ? " has-nav" : ""}`}
     >
-      <p className="share-lede">
-        {workspace
-          ? "Boards here are private until their owner shares them. Admins choose who belongs, and can rescue boards when someone leaves."
-          : "You're in your personal workspace, which is just for you. Join a team workspace with an invitation from one of its admins."}
-      </p>
-      {blocked && (
-        <p className="ws-notice" role="status">
-          <AlertTriangle size={16} aria-hidden="true" />
-          {state.admission!.blocked
-            ? "Your account is disabled. Contact whoever runs this server."
-            : "This server is invitation only. Paste the workspace invitation you were sent below to join."}
-        </p>
-      )}
-      {tabs.length > 1 && (
-        <nav className="ws-tabs" role="tablist" aria-label="Settings sections">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              className={tab === t.id ? "is-active" : undefined}
-              onClick={() => setTab(t.id)}
-            >
-              {t.icon}
-              {t.label}
-            </button>
-          ))}
-        </nav>
-      )}
-      <div className="ws-body" key={tab}>
-        {workspace && tab === "members" && (
-          <Members
-            state={state}
-            actions={actions}
-            workspaceId={workspace.id}
-            ownerId={workspace.ownerId}
-            admin={admin}
-            busy={busy}
-            run={run}
-            invite={() => setTab("invites")}
-          />
+      <div className="ws-layout">
+        {tabs.length > 1 && (
+          <nav
+            className="ws-nav"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label="Settings sections"
+          >
+            {tabs.map((t, i) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`${tab === t.id ? "is-active" : ""}${
+                  operator && t.id === "limits" && i > 0 ? " has-divider" : ""
+                }`}
+                onClick={() => select(t.id)}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+            {workspace && (
+              <p className="ws-nav-foot">
+                {people} {people === 1 ? "person" : "people"} in this workspace
+              </p>
+            )}
+          </nav>
         )}
-        {workspace && tab === "invites" && (
-          <Invitations
-            state={state}
-            actions={actions}
-            workspaceId={workspace.id}
-            admin={admin}
-            busy={busy}
-            run={run}
-          />
-        )}
-        {workspace && tab === "general" && (
-          <General
-            state={state}
-            actions={actions}
-            workspaceId={workspace.id}
-            name={workspace.name}
-            admin={admin}
-            owner={owner}
-            busy={busy}
-            run={run}
-          />
-        )}
-        {tab === "server" && operator && (
-          <div className="ws-server">
-            <OperatorPanel state={state} actions={actions} />
+        <div className="ws-pane" key={tab}>
+          <p className="ws-blurb">{current.blurb}</p>
+          {blocked && (
+            <p className="ws-notice" role="status">
+              <AlertTriangle size={16} aria-hidden="true" />
+              {state.admission!.blocked
+                ? "Your account is disabled. Contact whoever runs this server."
+                : "This server is invitation only. Paste the workspace invitation you were sent to join."}
+            </p>
+          )}
+          <div className="ws-body">
+            {workspace && tab === "members" && (
+              <Members
+                state={state}
+                actions={actions}
+                workspaceId={workspace.id}
+                ownerId={workspace.ownerId}
+                admin={admin}
+                busy={busy}
+                run={run}
+                invite={() => select("invites")}
+              />
+            )}
+            {workspace && tab === "invites" && (
+              <Invitations
+                state={state}
+                actions={actions}
+                workspaceId={workspace.id}
+                admin={admin}
+                busy={busy}
+                run={run}
+              />
+            )}
+            {workspace && tab === "general" && (
+              <General
+                state={state}
+                actions={actions}
+                workspaceId={workspace.id}
+                name={workspace.name}
+                admin={admin}
+                owner={owner}
+                busy={busy}
+                run={run}
+              />
+            )}
+            {tab === "join" && (
+              <JoinWorkspace
+                actions={actions}
+                busy={busy}
+                run={run}
+                close={close}
+              />
+            )}
+            {tab === "limits" && operator && (
+              <ServerLimits state={state} actions={actions} />
+            )}
+            {tab === "reports" && operator && (
+              <SecurityInbox
+                actions={actions}
+                origin={state.instance?.origin || ""}
+              />
+            )}
           </div>
-        )}
-        {(!workspace || tab === "general") && (
-          <JoinWorkspace actions={actions} busy={busy} run={run} close={close} />
-        )}
+          {error && (
+            <p className="ws-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
-      {error && (
-        <p className="ws-error" role="alert">
-          {error}
-        </p>
-      )}
-      <footer className="modal-footer share-footer">
-        <span className="share-footnote">
-          {workspace
-            ? `${state.members.filter((m) => m.workspaceId === workspace.id).length} people in this workspace`
-            : ""}
-        </span>
-        <button className="button primary" onClick={close} disabled={busy}>
-          Done
-        </button>
-      </footer>
     </Modal>
   );
 }
@@ -297,7 +363,9 @@ function Members({
         })}
       </ul>
       {!admin && (
-        <p className="ws-hint">Only admins can change roles or invite people.</p>
+        <p className="ws-hint">
+          Only admins can change roles or invite people.
+        </p>
       )}
     </>
   );
@@ -327,7 +395,10 @@ function Invitations({
   const [copied, setCopied] = useState(false);
   const invites = state.workspaceInvitations
     .filter((i) => i.workspaceId === workspaceId)
-    .sort((a, b) => Number(a.redeemed || a.revoked) - Number(b.redeemed || b.revoked));
+    .sort(
+      (a, b) =>
+        Number(a.redeemed || a.revoked) - Number(b.redeemed || b.revoked),
+    );
   return (
     <>
       {admin ? (
@@ -447,7 +518,9 @@ function Invitations({
           )}
         </>
       ) : (
-        <p className="ws-hint">Only admins can invite people to this workspace.</p>
+        <p className="ws-hint">
+          Only admins can invite people to this workspace.
+        </p>
       )}
       <div className="share-section-head">
         <span>Invitations sent</span>
@@ -571,8 +644,8 @@ function General({
             <div>
               <b>Boards without an owner</b>
               <small>
-                Their owner left or their account was turned off. Take one
-                over to keep it.
+                Their owner left or their account was turned off. Take one over
+                to keep it.
               </small>
             </div>
           </div>
@@ -618,9 +691,7 @@ function General({
                 onChange={(e) => setHeir(e.target.value)}
               >
                 <option value="">
-                  {others.length
-                    ? "Choose a member"
-                    : "Invite someone first"}
+                  {others.length ? "Choose a member" : "Invite someone first"}
                 </option>
                 {others.map((m) => (
                   <option key={m.id} value={m.identity}>
@@ -662,18 +733,9 @@ function JoinWorkspace({
 }) {
   const [link, setLink] = useState("");
   return (
-    <section className="ws-card">
-      <div className="ws-card-head">
-        <span className="ws-card-icon" aria-hidden="true">
-          <LogIn size={17} />
-        </span>
-        <div>
-          <b>Join another workspace</b>
-          <small>Paste the invitation link an admin sent you.</small>
-        </div>
-      </div>
+    <section className="ws-join">
       <form
-        className="ws-inline"
+        className="share-invite ws-join-form"
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
@@ -695,16 +757,27 @@ function JoinWorkspace({
           });
         }}
       >
+        <span className="share-invite-icon" aria-hidden="true">
+          <Link2 size={18} />
+        </span>
         <input
+          className="share-invite-who"
           aria-label="Invitation link"
-          placeholder="Invitation link or code"
+          placeholder="Paste an invitation link or code"
           value={link}
           onChange={(e) => setLink(e.target.value)}
         />
-        <button className="button" disabled={busy || !link.trim()}>
+        <button
+          className="button primary share-invite-go"
+          disabled={busy || !link.trim()}
+        >
           Join
         </button>
       </form>
+      <p className="ws-hint">
+        Paste the whole link, or just the code from it. A link to a board opens
+        that board instead.
+      </p>
     </section>
   );
 }

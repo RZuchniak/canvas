@@ -54,6 +54,64 @@ function anchorOf(api: ExcalidrawImperativeAPI, c: Comment | CommentDraft) {
   return { x: c.x, y: c.y };
 }
 
+let stopPan: (() => void) | null = null;
+
+/**
+ * Glide the board so a comment's open card sits in the middle of the part
+ * of the canvas that the side panel (`cover`) leaves visible.
+ */
+export function panToComment(
+  api: ExcalidrawImperativeAPI,
+  c: Comment,
+  cover?: DOMRect | null,
+) {
+  stopPan?.();
+  const a = api.getAppState();
+  const zoom = a.zoom.value;
+  const p = anchorOf(api, c);
+  let right = a.offsetLeft + a.width;
+  if (cover && cover.width > 0 && cover.left > a.offsetLeft && cover.left < right)
+    right = cover.left;
+  const viewW = right - a.offsetLeft;
+  // The card hangs 34px right of its pin and is 300px wide.
+  const pinX = Math.max(40, viewW / 2 - 184);
+  const pinY = Math.max(60, a.height / 2 - 150);
+  const to = { x: pinX / zoom - p.x, y: pinY / zoom - p.y };
+  const from = { x: a.scrollX, y: a.scrollY };
+  if (
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    Math.hypot(to.x - from.x, to.y - from.y) * zoom < 2
+  ) {
+    api.updateScene({ appState: { scrollX: to.x, scrollY: to.y } as never });
+    return;
+  }
+  const length = 480;
+  const start = performance.now();
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener("pointerdown", stop, true);
+    window.removeEventListener("wheel", stop, true);
+    if (stopPan === stop) stopPan = null;
+  };
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / length);
+    const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+    api.updateScene({
+      appState: {
+        scrollX: from.x + (to.x - from.x) * e,
+        scrollY: from.y + (to.y - from.y) * e,
+      } as never,
+    });
+    if (t < 1) frame = requestAnimationFrame(step);
+    else stop();
+  };
+  window.addEventListener("pointerdown", stop, true);
+  window.addEventListener("wheel", stop, true);
+  stopPan = stop;
+  frame = requestAnimationFrame(step);
+}
+
 /**
  * Comment markers drawn over the board. Each open thread shows a small
  * bubble on the element it belongs to; pressing it opens the thread.
@@ -233,13 +291,15 @@ function Message({
   name,
   time,
   body,
+  fresh = false,
 }: {
   name: string;
   time: number;
   body: string;
+  fresh?: boolean;
 }) {
   return (
-    <div className="thread-message">
+    <div className={`thread-message ${fresh ? "is-new" : ""}`}>
       <span className="avatar">{initial(name)}</span>
       <div>
         <div className="thread-meta">
@@ -269,7 +329,17 @@ function ThreadCard({
 }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [flights, setFlights] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Replies already there when the card opened don't animate in.
+  const seen = useRef(new Set(replies.map((r) => r.id)));
+  const last = replies[replies.length - 1]?.id;
+  useEffect(() => {
+    if (!last || seen.current.has(last)) return;
+    const box = list.current;
+    box?.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  }, [last]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
       const t = e.target as HTMLElement;
@@ -289,6 +359,7 @@ function ThreadCard({
   const send = () => {
     const body = draft.trim();
     if (!body || sending) return;
+    setFlights((n) => n + 1);
     void run(async () => {
       setSending(true);
       try {
@@ -322,7 +393,7 @@ function ThreadCard({
           <X size={16} />
         </button>
       </header>
-      <div className="thread-messages">
+      <div className="thread-messages" ref={list}>
         <Message
           name={comment.authorName}
           time={comment.createdAt}
@@ -334,6 +405,7 @@ function ThreadCard({
             name={r.authorName}
             time={r.createdAt}
             body={r.body}
+            fresh={!seen.current.has(r.id)}
           />
         ))}
       </div>
@@ -364,7 +436,11 @@ function ThreadCard({
             aria-label="Send reply"
             disabled={!draft.trim() || sending}
           >
-            <ArrowUp size={16} />
+            <ArrowUp
+              key={flights}
+              size={16}
+              className={flights ? "send-arrow is-flying" : "send-arrow"}
+            />
           </button>
         </form>
       )}
@@ -381,9 +457,11 @@ function ComposeCard({
 }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [flights, setFlights] = useState(0);
   const send = () => {
     const body = draft.trim();
     if (!body || sending) return;
+    setFlights((n) => n + 1);
     setSending(true);
     void onSubmit(body).finally(() => setSending(false));
   };
@@ -417,7 +495,11 @@ function ComposeCard({
           aria-label="Post comment"
           disabled={!draft.trim() || sending}
         >
-          <ArrowUp size={16} />
+          <ArrowUp
+            key={flights}
+            size={16}
+            className={flights ? "send-arrow is-flying" : "send-arrow"}
+          />
         </button>
       </form>
     </div>

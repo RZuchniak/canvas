@@ -1,3 +1,5 @@
+import { saveFile } from "../download";
+import { toast, useMessageToast } from "../toast";
 import {
   lazy,
   Suspense,
@@ -67,7 +69,12 @@ import type {
 } from "../domain";
 import { Modal, initial } from "../App";
 import { BoardPanels } from "./BoardPanels";
-import { CommentLayer, CommentList, type CommentDraft } from "./Comments";
+import {
+  CommentLayer,
+  CommentList,
+  panToComment,
+  type CommentDraft,
+} from "./Comments";
 import { LibraryPanel, insertLibraryItem } from "./LibraryPanel";
 import { BoardSearch } from "./BoardSearch";
 import { ObjectTree } from "./ObjectTree";
@@ -118,15 +125,6 @@ type Props = {
 export function BoardEditor({ board, state, actions, onSettings }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [panel, setPanel] = useState("");
-  const [savedTemplate, setSavedTemplate] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
-  useEffect(() => {
-    if (!savedTemplate) return;
-    const t = setTimeout(() => setSavedTemplate(null), 7000);
-    return () => clearTimeout(t);
-  }, [savedTemplate]);
   // The panel that is drawn: it stays while a closing panel slides away.
   const [panelView, setPanelView] = useState("");
   const [openThread, setOpenThread] = useState("");
@@ -162,6 +160,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   const [clockTick, setClockTick] = useState(0);
   const now = serverTime(state.serverClock);
   const [error, setError] = useState("");
+  useMessageToast(error, () => setError(""));
   const [unsaved, setUnsaved] = useState(false);
   const [savingScenes, setSavingScenes] = useState(0);
   const [textDialog, setTextDialog] = useState<{
@@ -870,14 +869,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
       );
     }
   };
-  const download = (blob: Blob, name: string) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
+  const download = saveFile;
   const exportImage = (type: "png" | "svg") =>
     run(async () => {
       if (!api) return;
@@ -1204,7 +1196,12 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
                             const id = await actions.duplicateBoard(board.id);
                             await actions.updateBoard(id, name, "Templates");
                             setMore("");
-                            setSavedTemplate({ id, name });
+                            toast.success(`Saved ${name} to Templates`, {
+                              action: {
+                                label: "Open template",
+                                run: () => actions.selectBoard(id),
+                              },
+                            });
                           })
                         }
                       >
@@ -1696,10 +1693,14 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
                   onPick={(id) => {
                     const c = state.comments.find((x) => x.id === id);
                     if (!c || !api) return;
-                    const el = api
-                      .getSceneElements()
-                      .find((e) => e.id === c.elementId);
-                    if (el) api.scrollToContent(el, { animate: true });
+                    setComposing(null);
+                    panToComment(
+                      api,
+                      c,
+                      document
+                        .querySelector(".editor-panel.is-open")
+                        ?.getBoundingClientRect(),
+                    );
                     setOpenThread(id);
                   }}
                 />
@@ -1747,45 +1748,6 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           </button>
           <button className="button" onClick={acceptServerScene}>
             Use server version
-          </button>
-        </div>
-      )}
-      {savedTemplate && (
-        <div className="editor-toast" role="status" key={savedTemplate.id}>
-          <span className="editor-toast-icon">
-            <Check size={15} strokeWidth={3} />
-          </span>
-          <span>
-            Saved <b>{savedTemplate.name}</b> to Templates
-          </span>
-          <button
-            className="editor-toast-action"
-            onClick={() => {
-              const id = savedTemplate.id;
-              setSavedTemplate(null);
-              actions.selectBoard(id);
-            }}
-          >
-            Open template
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Dismiss"
-            onClick={() => setSavedTemplate(null)}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
-      {error && (
-        <div className="error-toast" role="alert">
-          {error}
-          <button
-            className="icon-button"
-            aria-label="Dismiss error"
-            onClick={() => setError("")}
-          >
-            <X size={18} />
           </button>
         </div>
       )}

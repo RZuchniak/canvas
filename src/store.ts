@@ -1,3 +1,4 @@
+import { saveFile } from "./download";
 import { useEffect, useSyncExternalStore } from "react";
 import {
   DisconnectedError,
@@ -1811,14 +1812,7 @@ async function exportBoard(boardId: string) {
     `${board.title.replace(/[^a-z0-9-]/gi, "_")}.canvas`,
   );
 }
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = saveFile;
 async function importBoard(file: File) {
   const scope = pinSession(),
     epoch = scope.epoch,

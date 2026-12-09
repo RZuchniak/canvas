@@ -1,3 +1,4 @@
+import { saveFile } from "../download";
 import { useEffect, useState } from "react";
 import type { CanvasState } from "../domain";
 import { listTextDrafts } from "../text-drafts";
@@ -61,14 +62,10 @@ export function TextDraftRecovery({ state }: { state: CanvasState }) {
           <button
             className="button"
             onClick={() => {
-              const url = URL.createObjectURL(
+              saveFile(
                 new Blob([entry.raw], { type: "application/json" }),
+                "canvas-unsent-text.json",
               );
-              const link = document.createElement("a");
-              link.href = url;
-              link.download = "canvas-unsent-text.json";
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
           >
             Download unsent text

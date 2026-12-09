@@ -1,3 +1,4 @@
+import { saveFile } from "../download";
 // In-browser stand-in for src/store.ts, used only by `vite build --mode mock`.
 // It keeps the same exports (useCanvas, actions, loadBoardAssets, preserveScene,
 // recoveryKey) so the UI runs with no SpacetimeDB database or companion server.
@@ -569,14 +570,7 @@ async function createBoard(title: string, elements: SceneElement[] = []) {
   return board.id;
 }
 
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = saveFile;
 
 function readFile(file: Blob) {
   return new Promise<string>((resolve, reject) => {
@@ -628,6 +622,8 @@ export async function loadBoardAssets(boardId: string, _origin?: SceneOrigin) {
     .map(({ id, dataURL, mimeType }) => ({ id, dataURL, mimeType }));
 }
 
+let mockLimits: Record<string, number> | null = null;
+
 export const actions: CanvasActions = {
   async listSecurityReports() {
     return [];
@@ -635,19 +631,33 @@ export const actions: CanvasActions = {
   setSecurityReportStatus: () => unsupported("Security reports"),
   deleteSecurityReport: () => unsupported("Security reports"),
   async refreshDiagnostics() {
+    const bytes = new Blob([JSON.stringify(state.elements)]).size;
     emit({
-      diagnostics: JSON.stringify(
-        {
-          mode: "in-browser preview",
+      diagnostics: JSON.stringify({
+        format: 1,
+        sampledAt: Date.now(),
+        limits: mockLimits,
+        usage: {
           boards: state.boards.length,
-          elements: state.elements.length,
+          profiles: state.members.length,
+          workspaces: state.workspaces.length,
+          elementsIncludingStagedAndRetired: state.elements.length,
+          databaseContentBytes: bytes,
+          assetBytes: 0,
+          assetCount: 0,
+          pendingArchiveJobs: 0,
         },
-        null,
-        2,
-      ),
+        measurement: "In-browser preview figures.",
+      }),
     });
   },
-  configureResources: () => unsupported("Resource limits"),
+  async configureResources(json) {
+    const next = JSON.parse(json);
+    if (!next.scene_bytes || next.scene_bytes > 8 * 1024 * 1024)
+      throw new Error("Drawing size must be between 0 and 8 MB.");
+    mockLimits = next;
+    await actions.refreshDiagnostics();
+  },
   selectWorkspace(id) {
     emit({ selectedWorkspaceId: id, selectedBoardId: null });
   },

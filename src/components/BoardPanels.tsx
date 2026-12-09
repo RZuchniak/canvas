@@ -1,3 +1,4 @@
+import { saveFile } from "../download";
 import { useEffect, useMemo, useState } from "react";
 import {
   Check,
@@ -673,14 +674,10 @@ export function BoardPanels({
                         .join(","),
                     )
                     .join("\r\n");
-                const url = URL.createObjectURL(
+                saveFile(
                   new Blob([content], { type: "text/csv" }),
+                  `${board.title}-actions.csv`,
                 );
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${board.title}-actions.csv`;
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 2000);
               }}
             >
               <Download size={15} /> Export CSV
