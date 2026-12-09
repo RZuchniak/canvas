@@ -11421,8 +11421,10 @@ button.share-footnote.invite-manage:hover {
   margin-top: 22px;
 }
 .ws-limit-groups {
-  columns: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 28px;
+  align-items: start;
 }
 .ws-limit-groups fieldset {
   break-inside: avoid;
@@ -11564,7 +11566,7 @@ button.share-footnote.invite-manage:hover {
     padding: 16px 18px 18px;
   }
   .ws-limit-groups {
-    columns: 1;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -11818,4 +11820,40 @@ body:has(.editor-shell) .toaster {
   display: flex;
   justify-content: flex-end;
   margin-top: 12px;
+}
+
+/* The properties pane is at least as tall as the tool column beside it, and
+   the column scrolls rather than run off the bottom of a short window. */
+.canvas-area .excalidraw .App-menu__left {
+  min-height: var(--pane-min-height, 0px);
+}
+.canvas-area .canvas-extra-tools {
+  max-height: calc(100% - 170px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.canvas-area .canvas-extra-tools::-webkit-scrollbar {
+  display: none;
+}
+
+/* Canvas & Shape properties: opens where it was asked for and drags by its title. */
+.canvas-area .excalidraw .exc-stats.is-floating {
+  animation: pop-in 0.16s var(--ease-pop) both;
+  transform-origin: top left;
+}
+.canvas-area .excalidraw .exc-stats .title {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.canvas-area .excalidraw .exc-stats.is-dragging .title {
+  cursor: grabbing;
+}
+.canvas-area .excalidraw .exc-stats .title .close {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-area .excalidraw .exc-stats.is-floating {
+    animation: none;
+  }
 }

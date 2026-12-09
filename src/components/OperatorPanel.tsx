@@ -23,6 +23,7 @@ const DEFAULTS: Record<string, number> = {
   generations_per_board: 20,
 };
 
+// Listed by column: the first two groups on the left, the last on the right.
 const GROUPS: { title: string; fields: [string, string][] }[] = [
   {
     title: "Accounts and boards",
@@ -32,6 +33,14 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
       ["members_per_workspace", "Members per workspace"],
       ["boards", "Boards in total"],
       ["boards_per_identity", "Boards per person"],
+    ],
+  },
+  {
+    title: "Storage",
+    fields: [
+      ["asset_bytes_per_identity", "Images per person"],
+      ["asset_bytes", "Images in total"],
+      ["database_content_bytes", "Database content"],
     ],
   },
   {
@@ -45,14 +54,6 @@ const GROUPS: { title: string; fields: [string, string][] }[] = [
       ["assets_per_board", "Images"],
       ["asset_bytes_per_board", "Image storage"],
       ["generations_per_board", "Saved versions"],
-    ],
-  },
-  {
-    title: "Storage",
-    fields: [
-      ["asset_bytes_per_identity", "Images per person"],
-      ["asset_bytes", "Images in total"],
-      ["database_content_bytes", "Database content"],
     ],
   },
 ];
@@ -227,30 +228,40 @@ export function ServerLimits({
           />
         ) : (
           <div className="ws-limit-groups">
-            {GROUPS.map((g) => (
-              <fieldset key={g.title}>
-                <legend>{g.title}</legend>
-                {g.fields.map(([key, name]) => {
-                  const bytes = isBytes(key);
-                  const value = limits[key] ?? 0;
-                  return (
-                    <label key={key} className="ws-limit">
-                      <span>{name}</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={bytes ? 0.5 : 1}
-                        inputMode="decimal"
-                        value={bytes ? +(value / MB).toFixed(2) : value}
-                        onChange={(e) => {
-                          const n = Math.max(0, Number(e.target.value) || 0);
-                          edit(key, bytes ? Math.round(n * MB) : Math.round(n));
-                        }}
-                      />
-                    </label>
-                  );
-                })}
-              </fieldset>
+            {[GROUPS.slice(0, 2), GROUPS.slice(2)].map((column, i) => (
+              <div key={i} className="ws-limit-column">
+                {column.map((g) => (
+                  <fieldset key={g.title}>
+                    <legend>{g.title}</legend>
+                    {g.fields.map(([key, name]) => {
+                      const bytes = isBytes(key);
+                      const value = limits[key] ?? 0;
+                      return (
+                        <label key={key} className="ws-limit">
+                          <span>{name}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={bytes ? 0.5 : 1}
+                            inputMode="decimal"
+                            value={bytes ? +(value / MB).toFixed(2) : value}
+                            onChange={(e) => {
+                              const n = Math.max(
+                                0,
+                                Number(e.target.value) || 0,
+                              );
+                              edit(
+                                key,
+                                bytes ? Math.round(n * MB) : Math.round(n),
+                              );
+                            }}
+                          />
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                ))}
+              </div>
             ))}
           </div>
         )}
