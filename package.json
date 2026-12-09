@@ -9,6 +9,7 @@
     "prebuild": "node scripts/prepare-assets.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "build:mock": "node scripts/prepare-assets.mjs && vite build --mode mock",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
     "test:integration": "node scripts/integration.mjs",

@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
+  KeyRound,
+  Eye,
+  Ban,
   ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
-  Clock3,
+  ChevronRight,
   Copy,
   Download,
+  FileInput,
   Folder,
   Grid2X2,
   LayoutTemplate,
@@ -19,13 +23,20 @@ import {
   Trash2,
   Upload,
   X,
+  FolderPlus,
+  UserPlus,
+  Users,
+  History as HistoryIcon,
 } from "lucide-react";
 import { useCanvas } from "./store";
 import { templates } from "./templates";
+import { Popover } from "./components/Popover";
 import { BoardEditor } from "./components/BoardEditor";
+import { ProfileDialog } from "./components/ProfileDialog";
 import { AiBoardDraft } from "./components/AiBoardDraft";
 import { CanvasAccount } from "./components/CanvasAccount";
 import { OrganizationSharing } from "./components/OrganizationSharing";
+import { InviteDialog } from "./components/InviteDialog";
 import {
   ConnectionDialog,
   InstanceConnectionGuide,
@@ -33,10 +44,27 @@ import {
 import { useCanvasAccount } from "./control-plane";
 import { CommandRecovery } from "./components/CommandRecovery";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
+import { WorkspaceAvatar } from "./components/WorkspaceSwitcher";
 import { TextDraftRecovery } from "./components/TextDraftRecovery";
-import type { Board } from "./domain";
+import { EmptyState } from "./components/EmptyState";
+import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
+import { GlobalSearch } from "./components/GlobalSearch";
+import { AllBoardsRow, SidebarFolders } from "./components/SidebarFolders";
+import {
+  BoardThumbnail,
+  sceneFromElements,
+  sceneFromRecords,
+  type ThumbScene,
+} from "./components/BoardThumbnail";
+import type { Board, CanvasState as DomainState } from "./domain";
 import { parseInstanceInvite, parseInstanceSetup } from "./instances";
 import "./styles.css";
+
+// Preview-only switch for the sign-up gate states (see mock/DebugAccess.tsx).
+const DebugAccess =
+  import.meta.env.MODE === "mock"
+    ? lazy(() => import("./mock/DebugAccess"))
+    : null;
 
 export function Modal({
   title,
@@ -52,11 +80,30 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  // Play the pop-out animation before the parent unmounts the dialog.
+  const requestClose = () => {
+    if (!closeRef.current || closingRef.current) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      closeRef.current();
+      return;
+    }
+    closingRef.current = true;
+    setClosing(true);
+    setTimeout(() => {
+      closingRef.current = false;
+      setClosing(false);
+      closeRef.current?.();
+    }, 160);
+  };
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement;
     ref.current?.focus();
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeRef.current?.();
+      if (e.key === "Escape") requestCloseRef.current();
       if (e.key === "Tab") {
         const nodes = Array.from(
           ref.current?.querySelectorAll<HTMLElement>(
@@ -103,8 +150,8 @@ export function Modal({
   }, []);
   return (
     <div
-      className="modal-backdrop"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}
+      className={closing ? "modal-backdrop is-closing" : "modal-backdrop"}
+      onMouseDown={(e) => e.target === e.currentTarget && requestClose()}
     >
       <div
         ref={ref}
@@ -120,7 +167,7 @@ export function Modal({
             <button
               className="icon-button"
               aria-label="Close dialog"
-              onClick={onClose}
+              onClick={requestClose}
             >
               <X size={20} />
             </button>
@@ -130,6 +177,122 @@ export function Modal({
       </div>
     </div>
   );
+}
+const SIDEBAR_MIN = 200;
+const SIDEBAR_MAX = 400;
+const SIDEBAR_DEFAULT = 280;
+/**
+ * Browser history for the board list and boards. Each page, workspace or
+ * board the person opens becomes its own history entry, so Back (including a
+ * mouse's back button) steps through the app instead of leaving it. The
+ * address keeps `#board=<id>` for an open board, as links and reloads expect.
+ */
+function useHistory({
+  active,
+  tab,
+  workspaceId,
+  boardId,
+  apply,
+}: {
+  active: boolean;
+  tab: string;
+  workspaceId: string;
+  boardId: string | null;
+  apply(entry: {
+    tab: string;
+    workspaceId: string;
+    boardId: string | null;
+  }): void;
+}) {
+  const key = JSON.stringify([tab, workspaceId, boardId]);
+  const started = useRef(false);
+  const firstKey = useRef(key);
+  const restoring = useRef<string | null>(null);
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  useEffect(() => {
+    if (!active) return;
+    // Leave other links (invitations, server setup) in the address alone.
+    if (location.hash && !location.hash.startsWith("#board=")) return;
+    const entry = { canvas: { tab, workspaceId, boardId } };
+    const url =
+      location.pathname +
+      location.search +
+      (boardId ? `#board=${encodeURIComponent(boardId)}` : "");
+    const write = (push: boolean) => {
+      const fn = (push ? history.pushState : history.replaceState).bind(
+        history,
+      );
+      try {
+        fn(entry, "", url);
+      } catch {
+        // Some embedded frames refuse a new address; keep the entry anyway.
+        try {
+          fn(entry, "");
+        } catch {
+          // History isn't available here at all.
+        }
+      }
+    };
+    // On load, wait for the board named in the address to open before
+    // writing anything, so the first entry keeps it.
+    if (
+      !started.current &&
+      !boardId &&
+      key === firstKey.current &&
+      location.hash.startsWith("#board=")
+    )
+      return;
+    if (!started.current || restoring.current) {
+      started.current = true;
+      if (restoring.current === key) restoring.current = null;
+      write(false);
+      return;
+    }
+    if (
+      history.state?.canvas &&
+      JSON.stringify([
+        history.state.canvas.tab,
+        history.state.canvas.workspaceId,
+        history.state.canvas.boardId,
+      ]) === key
+    )
+      return;
+    write(true);
+  }, [active, key, tab, workspaceId, boardId]);
+  useEffect(() => {
+    const pop = (event: PopStateEvent) => {
+      const c = event.state?.canvas;
+      if (!c) return;
+      restoring.current = JSON.stringify([c.tab, c.workspaceId, c.boardId]);
+      // Stop treating changes as a restore if the app can't reach that state
+      // (say, the board was deleted), so the next click still adds an entry.
+      setTimeout(() => (restoring.current = null), 600);
+      applyRef.current(c);
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+}
+/**
+ * The connection moves through offline → connecting → online within moments of
+ * loading. Treat that first stretch as one loading state so the sign-in screen
+ * doesn't flash between them.
+ */
+function useStartupSettled(status: string) {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (settled) return;
+    const delay =
+      status === "online" || status === "error"
+        ? 150
+        : status === "connecting"
+          ? 10_000
+          : 900;
+    const timer = setTimeout(() => setSettled(true), delay);
+    return () => clearTimeout(timer);
+  }, [status, settled]);
+  return settled;
 }
 export const initial = (name: string) =>
   name.trim().slice(0, 2).toUpperCase() || "YO";
@@ -187,18 +350,24 @@ export function App() {
     setInstanceSetup(null);
   };
   const [workspaceSettings, setWorkspaceSettings] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [organizationSharing, setOrganizationSharing] = useState(false);
   const [newBoard, setNewBoard] = useState(false);
   const [createWithAi, setCreateWithAi] = useState(false);
   const [tab, setTab] = useState("All boards");
-  const [query, setQuery] = useState("");
+  // Which way the Boards / Trash content slides when switching between them.
+  const [slide, setSlide] = useState<"" | "forward" | "back">("");
   const [sort, setSort] = useState("updated");
   const [menu, setMenu] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [edit, setEdit] = useState<Board | null>(null);
   const [title, setTitle] = useState("");
   const [folder, setFolder] = useState("");
   const [moveWorkspace, setMoveWorkspace] = useState("");
   const [template, setTemplate] = useState("blank");
+  const [nameTouched, setNameTouched] = useState(false);
+  const [folderRequest, setFolderRequest] = useState(0);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -212,6 +381,56 @@ export function App() {
       setBusy(false);
     }
   };
+  const settled = useStartupSettled(state.status);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("canvas.sidebar.width.v2"));
+    return saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX
+      ? saved
+      : SIDEBAR_DEFAULT;
+  });
+  const saveSidebarWidth = (width: number) => {
+    const next = Math.round(
+      Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width)),
+    );
+    setSidebarWidth(next);
+    try {
+      localStorage.setItem("canvas.sidebar.width.v2", String(next));
+    } catch {
+      // Private mode: the width just won't be remembered.
+    }
+  };
+  const startSidebarResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add("is-resizing");
+    const move = (ev: PointerEvent) =>
+      saveSidebarWidth(startWidth + ev.clientX - startX);
+    const up = () => {
+      document.body.classList.remove("is-resizing");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+  useHistory({
+    active: settled && state.status === "online" && !!state.displayName,
+    tab,
+    workspaceId: state.selectedWorkspaceId,
+    boardId: state.selectedBoardId,
+    apply: (c) => {
+      setMenu(null);
+      setTab(c.tab);
+      if (c.workspaceId !== state.selectedWorkspaceId)
+        actions.selectWorkspace(c.workspaceId);
+      actions.selectBoard(c.boardId);
+    },
+  });
   const board = state.boards.find((b) => b.id === state.selectedBoardId);
   const showLanding =
     !board && (!state.displayName || state.status !== "online");
@@ -244,6 +463,7 @@ export function App() {
   const workspaceBoards = state.boards.filter(
     (b) => organizationScope || b.workspaceId === state.selectedWorkspaceId,
   );
+  const trashCount = workspaceBoards.filter((b) => b.archived).length;
   const folders: string[] = [
     ...new Set<string>([
       ...state.folders
@@ -260,14 +480,91 @@ export function App() {
       (b) =>
         b.archived === (tab === "Trash") &&
         (tab !== "Favorites" || b.favorite) &&
-        (!tab.startsWith("folder:") || b.folder === tab.slice(7)) &&
-        b.title.toLowerCase().includes(query.toLowerCase()),
+        (!tab.startsWith("folder:") || b.folder === tab.slice(7)),
     )
     .sort((a, b) =>
       sort === "title"
         ? a.title.localeCompare(b.title)
         : b.updatedAt - a.updatedAt,
     );
+  const homeLabel =
+    currentWorkspace?.name ||
+    (state.organizationMember ? "Organization boards" : "Personal workspace");
+  const loadingBoards = state.status !== "online" || !settled;
+  const overviewCount = workspaceBoards.filter(
+    (b) => !b.archived && b.folder !== "Templates",
+  ).length;
+  const workspaceTemplates = workspaceBoards.filter(
+    (b) => b.folder === "Templates" && !b.archived,
+  );
+  // Board pictures: drawn from the shapes we have for a board (the open board
+  // or, in the preview, every board), else from what this browser saw last time.
+  const thumbs = useMemo(() => {
+    const byBoard = new Map<string, typeof state.elements>();
+    for (const record of state.elements) {
+      const list = byBoard.get(record.boardId);
+      if (list) list.push(record);
+      else byBoard.set(record.boardId, [record]);
+    }
+    const map = new Map<string, ThumbScene | null>();
+    for (const b of state.boards)
+      map.set(b.id, sceneFromRecords(byBoard.get(b.id) ?? [], b.id));
+    return map;
+  }, [state.elements, state.boards]);
+  const starterThumbs = useMemo(
+    () =>
+      new Map(
+        templates.map((t) => [
+          t.id,
+          sceneFromElements(`template:${t.id}`, t.elements()) ?? {
+            key: `template:${t.id}`,
+            elements: [],
+          },
+        ]),
+      ),
+    [],
+  );
+  const templateCards = [
+    ...templates.slice(1).map((t) => ({
+      id: t.id,
+      name: t.name,
+      description: t.description,
+      shapes: starterThumbs.get(t.id) ?? null,
+      workspace: false,
+    })),
+    ...workspaceTemplates.map((b) => ({
+      id: b.id,
+      name: b.title,
+      description: "Workspace template",
+      shapes: thumbs.get(b.id) ?? null,
+      workspace: true,
+    })),
+  ];
+  const startFromTemplate = (id: string) =>
+    run(async () => {
+      const custom = state.boards.find((b) => b.id === id);
+      const starter = templates.find((t) => t.id === id);
+      let created: string;
+      if (custom) {
+        created = await actions.duplicateBoard(custom.id);
+        await actions.updateBoard(created, custom.title, "");
+      } else if (starter) {
+        created = await actions.createBoard(starter.name, starter.elements());
+      } else return;
+      actions.selectBoard(created);
+    });
+  const openNewBoard = () => {
+    setTemplate("blank");
+    setTitle("");
+    setNameTouched(false);
+    setNewBoard(true);
+  };
+  const newTemplate = () =>
+    run(async () => {
+      const id = await actions.createBoard("Untitled template");
+      await actions.updateBoard(id, "Untitled template", "Templates");
+      actions.selectBoard(id);
+    });
   const create = () =>
     run(async () => {
       const custom = state.boards.find((b) => b.id === template);
@@ -277,8 +574,14 @@ export function App() {
             title.trim() || "Untitled board",
             templates.find((t) => t.id === template)?.elements(),
           );
-      if (custom)
-        await actions.updateBoard(id, title.trim() || custom.title, "");
+      // A board made while looking at a folder goes into that folder.
+      const inFolder = tab.startsWith("folder:") ? tab.slice(7) : "";
+      if (custom || inFolder)
+        await actions.updateBoard(
+          id,
+          title.trim() || custom?.title || "Untitled board",
+          inFolder,
+        );
       setNewBoard(false);
       actions.selectBoard(id);
     });
@@ -307,107 +610,68 @@ export function App() {
             />
           ) : (
             <>
-              <aside className="sidebar">
-                <a
-                  className="brand"
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setTab("All boards");
+              <aside className="sidebar" style={{ width: sidebarWidth }}>
+                <div
+                  className="sidebar-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize sidebar"
+                  aria-valuemin={SIDEBAR_MIN}
+                  aria-valuemax={SIDEBAR_MAX}
+                  aria-valuenow={sidebarWidth}
+                  tabIndex={0}
+                  title="Drag to resize. Double-click to reset."
+                  onPointerDown={startSidebarResize}
+                  onDoubleClick={() => saveSidebarWidth(SIDEBAR_DEFAULT)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowLeft")
+                      saveSidebarWidth(sidebarWidth - 16);
+                    if (e.key === "ArrowRight")
+                      saveSidebarWidth(sidebarWidth + 16);
                   }}
-                >
-                  <span className="brand-mark">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  canvas<span className="brand-dot">.</span>
-                </a>
-                <button
-                  className="workspace-switch"
-                  aria-label="Manage workspaces and members"
-                  onClick={() => setWorkspaceSettings(true)}
-                >
-                  <span className="workspace-avatar">
-                    {initial(state.displayName)}
-                  </span>
-                  <span>
-                    {currentWorkspace?.name ||
-                      (organizationScope
-                        ? "Organization boards"
-                        : "Personal workspace")}
-                    {currentWorkspace && <small>Team workspace</small>}
-                  </span>
-                  <ChevronDown size={15} />
-                </button>
+                />
+                <WorkspaceSwitcher
+                  state={state}
+                  actions={actions}
+                  onManage={() => setWorkspaceSettings(true)}
+                  onSwitched={() => setTab("All boards")}
+                />
+                {canCreateBoards && (
+                  <button className="sidebar-new" onClick={openNewBoard}>
+                    <NewBoardGlyph />
+                    <span>Create board</span>
+                  </button>
+                )}
                 <nav aria-label="Workspace">
-                  <button
-                    className={
-                      tab === "All boards" ? "nav-item active" : "nav-item"
-                    }
-                    aria-current={tab === "All boards" ? "page" : undefined}
-                    onClick={() => setTab("All boards")}
-                  >
-                    <Grid2X2 size={19} />
-                    All boards
-                  </button>
-                  <button
-                    className={
-                      tab === "Favorites" ? "nav-item active" : "nav-item"
-                    }
-                    aria-current={tab === "Favorites" ? "page" : undefined}
-                    onClick={() => setTab("Favorites")}
-                  >
-                    <Star size={19} />
-                    Favorites
-                  </button>
+                  <AllBoardsRow
+                    active={tab === "All boards"}
+                    onSelect={() => setTab("All boards")}
+                    boards={workspaceBoards.filter(
+                      (b) => !b.archived && b.folder !== "Templates",
+                    )}
+                    onOpenBoard={(b) => actions.selectBoard(b.id)}
+                  />
                   <button
                     className={
                       tab === "Templates" ? "nav-item active" : "nav-item"
                     }
                     aria-current={tab === "Templates" ? "page" : undefined}
-                    onClick={() => {
-                      setTab("Templates");
-                      setNewBoard(true);
-                    }}
-                    disabled={!canCreateBoards}
+                    onClick={() => setTab("Templates")}
                   >
                     <LayoutTemplate size={19} />
                     Templates
                   </button>
-                  <div className="nav-heading">Folders</div>
-                  <button
-                    className="nav-item"
-                    onClick={() => setWorkspaceSettings(true)}
-                  >
-                    <Plus size={18} />
-                    Manage folders
-                  </button>
-                  {folders.map((f) => (
-                    <button
-                      key={f}
-                      className={
-                        tab === `folder:${f}` ? "nav-item active" : "nav-item"
-                      }
-                      aria-current={tab === `folder:${f}` ? "page" : undefined}
-                      onClick={() => setTab(`folder:${f}`)}
-                    >
-                      <Folder size={18} />
-                      {f}
-                    </button>
-                  ))}
-                  <button
-                    className={
-                      tab === "Trash"
-                        ? "nav-item active trash-nav"
-                        : "nav-item trash-nav"
-                    }
-                    aria-current={tab === "Trash" ? "page" : undefined}
-                    onClick={() => setTab("Trash")}
-                  >
-                    <Trash2 size={18} />
-                    Trash
-                  </button>
+                  <SidebarFolders
+                    state={state}
+                    actions={actions}
+                    folders={folders}
+                    tab={tab}
+                    setTab={setTab}
+                    canEdit={canCreateBoards}
+                    addRequest={folderRequest}
+                    boards={workspaceBoards.filter((b) => !b.archived)}
+                    onOpenBoard={(b) => actions.selectBoard(b.id)}
+                  />
                 </nav>
                 <div className="sidebar-bottom">
                   <button
@@ -416,20 +680,73 @@ export function App() {
                     title={state.displayName || undefined}
                     onClick={() => setSettings(true)}
                   >
-                    <span className="avatar">{initial(state.displayName)}</span>
-                    <span>{state.displayName || "Set up your profile"}</span>
+                    <span className="avatar">
+                      {initial(state.displayName)}
+                      <i className={`status-dot ${state.status}`} />
+                    </span>
+                    <span>
+                      {state.displayName || "Set up your profile"}
+                      <small>
+                        {state.status === "online"
+                          ? serverLabel(state.endpoint)
+                          : state.status === "connecting"
+                            ? "Reconnecting…"
+                            : state.status === "offline"
+                              ? "Offline"
+                              : "Connection problem"}
+                      </small>
+                    </span>
                     <Settings2 size={17} />
                   </button>
                 </div>
               </aside>
-              <main className="workspace-main">
-                <header className="workspace-top">
-                  <span className="self-hosted">
-                    <i className={`status-dot ${state.status}`} />
-                    {state.status === "online"
-                      ? "Connected to your server"
-                      : state.status}
-                  </span>
+              <main
+                className="workspace-main"
+                onScroll={(e) => {
+                  const next = e.currentTarget.scrollTop > 8;
+                  if (next !== scrolled) setScrolled(next);
+                }}
+              >
+                <header
+                  className={`workspace-top ${scrolled ? "is-scrolled" : ""}`}
+                >
+                  <div className="workspace-top-left" />
+                  <GlobalSearch
+                    boards={state.boards}
+                    templates={[
+                      ...templates.slice(1),
+                      ...workspaceTemplates.map((b) => ({
+                        id: b.id,
+                        name: b.title,
+                        description: "Workspace template",
+                      })),
+                    ]}
+                    folders={folders}
+                    workspaces={state.workspaces}
+                    homeSeed={state.identity}
+                    homeName={
+                      state.organizationMember
+                        ? "Organization boards"
+                        : "Personal workspace"
+                    }
+                    onBoard={(b) => {
+                      if (
+                        !organizationScope &&
+                        b.workspaceId !== state.selectedWorkspaceId
+                      )
+                        actions.selectWorkspace(b.workspaceId);
+                      if (b.archived) setTab("Trash");
+                      else actions.selectBoard(b.id);
+                    }}
+                    onTemplate={startFromTemplate}
+                    sort={sort}
+                    onSort={setSort}
+                    onFolder={(f) => setTab(`folder:${f}`)}
+                    onWorkspace={(id) => {
+                      actions.selectWorkspace(id);
+                      setTab("All boards");
+                    }}
+                  />
                   <div className="top-actions">
                     {state.admission?.admin && state.organizationAvailable && (
                       <button
@@ -447,328 +764,504 @@ export function App() {
                         Canvas account
                       </button>
                     )}
-                    <button
-                      className="icon-button"
-                      aria-label="Connection settings"
-                      onClick={() => setSettings(true)}
-                    >
-                      <Settings2 size={18} />
-                    </button>
                   </div>
                 </header>
                 <div className="dashboard-content">
                   {state.admission && !state.admission.admitted && (
-                    <p className="admission-notice" role="status">
-                      {state.admission.blocked
-                        ? "Your account is disabled. Contact your instance operator."
-                        : state.organizationMember
-                          ? "Your organization link gives you view access to this server’s boards."
-                          : "An invitation is required to create boards."}{" "}
-                      <button
-                        className="text-button"
-                        onClick={() => setWorkspaceSettings(true)}
-                      >
-                        Redeem a workspace invitation
-                      </button>
-                    </p>
+                    <div
+                      className={`admission-notice ${state.admission.blocked ? "is-blocked" : ""}`}
+                      role="status"
+                    >
+                      <span className="admission-icon" aria-hidden="true">
+                        {state.admission.blocked ? (
+                          <Ban size={18} />
+                        ) : state.organizationMember ? (
+                          <Eye size={18} />
+                        ) : (
+                          <KeyRound size={18} />
+                        )}
+                      </span>
+                      <span className="admission-text">
+                        <strong>
+                          {state.admission.blocked
+                            ? "Your account is disabled"
+                            : state.organizationMember
+                              ? "You can view this server’s boards"
+                              : "An invitation is required to create boards"}
+                        </strong>
+                        <span>
+                          {state.admission.blocked
+                            ? "Contact your instance operator to turn it back on."
+                            : state.organizationMember
+                              ? "Your organization link gives you view access. Redeem a workspace invitation to create and edit boards."
+                              : "You can still open boards shared with you. Redeem a workspace invitation to start your own."}
+                        </span>
+                      </span>
+                      {!state.admission.blocked && (
+                        <button
+                          className="button"
+                          onClick={() => setWorkspaceSettings(true)}
+                        >
+                          Redeem invitation
+                        </button>
+                      )}
+                    </div>
                   )}
                   <div className="page-title">
-                    <div>
-                      <h1>
-                        {tab === "All boards"
-                          ? organizationScope
-                            ? "Organization boards"
-                            : "All boards"
-                          : tab.startsWith("folder:")
-                            ? tab.slice(7)
-                            : tab}
-                      </h1>
-                    </div>
-                    {canCreateBoards && (
-                      <button
-                        className="button primary"
-                        onClick={() => {
-                          setTemplate("blank");
-                          setTitle("");
-                          setNewBoard(true);
-                        }}
+                    <nav
+                      className={
+                        tab === "Overview"
+                          ? "breadcrumbs overview-header"
+                          : "breadcrumbs"
+                      }
+                      aria-label="Location"
+                    >
+                      {tab === "Overview" ? (
+                        <>
+                          <WorkspaceAvatar
+                            name={homeLabel}
+                            id={
+                              currentWorkspace?.id || `home:${state.identity}`
+                            }
+                          />
+                          <span className="overview-header-text">
+                            <h1>{homeLabel}</h1>
+                            <span>
+                              {currentWorkspace
+                                ? "Team workspace"
+                                : state.organizationMember
+                                  ? "Shared across your organization"
+                                  : "Your own boards"}
+                              {" · "}
+                              {overviewCount === 1
+                                ? "1 board"
+                                : `${overviewCount} boards`}
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <button onClick={() => setTab("Overview")}>
+                          {homeLabel}
+                        </button>
+                      )}
+                      {tab !== "All boards" && tab !== "Overview" && (
+                        <>
+                          <ChevronRight size={15} aria-hidden="true" />
+                          {tab.startsWith("folder:") && (
+                            <>
+                              <span>Folders</span>
+                              <ChevronRight size={15} aria-hidden="true" />
+                            </>
+                          )}
+                          {tab === "Trash" && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setSlide("back");
+                                  setTab("All boards");
+                                }}
+                              >
+                                Boards
+                              </button>
+                              <ChevronRight size={15} aria-hidden="true" />
+                            </>
+                          )}
+                          <h1>
+                            {tab.startsWith("folder:") ? tab.slice(7) : tab}
+                          </h1>
+                        </>
+                      )}
+                      {tab === "All boards" && (
+                        <>
+                          <ChevronRight size={15} aria-hidden="true" />
+                          <h1>Boards</h1>
+                        </>
+                      )}
+                    </nav>
+                    {(tab === "All boards" || tab === "Trash") && (
+                      <div
+                        className={`view-switch${tab === "Trash" ? " on-second" : ""}`}
+                        role="tablist"
                       >
-                        <Plus size={18} />
-                        Create board
-                      </button>
+                        <span
+                          className="view-switch-thumb"
+                          aria-hidden="true"
+                        />
+                        <button
+                          role="tab"
+                          aria-selected={tab === "All boards"}
+                          className={tab === "All boards" ? "active" : ""}
+                          onClick={() => {
+                            if (tab !== "All boards") setSlide("back");
+                            setTab("All boards");
+                          }}
+                        >
+                          Boards
+                        </button>
+                        <button
+                          role="tab"
+                          aria-selected={tab === "Trash"}
+                          className={tab === "Trash" ? "active" : ""}
+                          onClick={() => {
+                            if (tab !== "Trash") setSlide("forward");
+                            setTab("Trash");
+                          }}
+                        >
+                          <Trash2 size={14} />
+                          Trash
+                          {trashCount > 0 && (
+                            <span className="view-count">{trashCount}</span>
+                          )}
+                        </button>
+                      </div>
                     )}
                   </div>
-                  <section
-                    className="boards-section"
-                    aria-label="Board collection"
+                  <div
+                    className="page-body"
+                    key={`${state.selectedWorkspaceId}:${tab}`}
                   >
-                    <div className="section-title board-toolbar">
-                      <p className="board-count" aria-live="polite">
-                        {boards.length}{" "}
-                        {boards.length === 1 ? "board" : "boards"}
-                      </p>
-                      <div className="board-filters">
-                        <label className="search-box">
-                          <Search size={17} />
-                          <input
-                            aria-label="Search boards"
-                            placeholder="Search boards…"
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                          />
-                          {query && (
-                            <button
-                              aria-label="Clear search"
-                              onClick={() => setQuery("")}
-                            >
-                              <X size={14} />
-                            </button>
-                          )}
-                        </label>
-                        <select
-                          aria-label="Sort boards"
-                          value={sort}
-                          onChange={(e) => setSort(e.target.value)}
-                        >
-                          <option value="updated">Last updated</option>
-                          <option value="title">Board name</option>
-                        </select>
-                        <button
-                          className="icon-button"
-                          title="Import board archive"
-                          aria-label="Import board archive"
-                          disabled={!canCreateBoards}
-                          onClick={() => fileRef.current?.click()}
-                        >
-                          <Upload size={18} />
-                        </button>
-                      </div>
-                    </div>
-                    {boards.length ? (
-                      <div className="board-grid">
-                        {boards.map((b, i) => (
-                          <article className="board-card" key={b.id}>
-                            <button
-                              className={`board-preview preview-${i % 4}`}
-                              onClick={() =>
-                                !b.archived && actions.selectBoard(b.id)
-                              }
-                              aria-label={`Open ${b.title}`}
-                            >
-                              <div className="preview-dots" />
-                              <div className="preview-notes">
-                                <i />
-                                <i />
-                                <i />
-                                <i />
-                              </div>
-                            </button>
-                            <div className="board-card-info">
-                              <button
-                                className="board-name"
-                                onClick={() =>
-                                  !b.archived && actions.selectBoard(b.id)
-                                }
-                              >
-                                {b.title}
-                              </button>
-                              <button
-                                className={`icon-button${b.favorite ? " is-favorite" : ""}`}
-                                aria-label={
-                                  b.favorite
-                                    ? "Remove favorite"
-                                    : "Add favorite"
-                                }
-                                onClick={() => actions.toggleFavorite(b.id)}
-                              >
-                                <Star
-                                  size={16}
-                                  fill={b.favorite ? "currentColor" : "none"}
-                                />
-                              </button>
-                              <div className="board-meta">
-                                <span>{b.role}</span>
-                                <span>Edited {relativeDate(b.updatedAt)}</span>
-                                {b.folder && <span>{b.folder}</span>}
-                              </div>
-                              <div className="board-menu-wrap">
-                                <button
-                                  className="icon-button"
-                                  aria-label={`Options for ${b.title}`}
-                                  aria-expanded={menu === b.id}
-                                  onClick={() =>
-                                    setMenu(menu === b.id ? null : b.id)
-                                  }
-                                >
-                                  <MoreHorizontal size={19} />
-                                </button>
-                                {menu === b.id && (
-                                  <div className="dropdown">
-                                    {b.archived ? (
-                                      <button
-                                        onClick={() =>
-                                          run(async () => {
-                                            await actions.archiveBoard(
-                                              b.id,
-                                              false,
-                                            );
-                                            setMenu(null);
-                                          })
-                                        }
-                                      >
-                                        <ArrowLeft size={15} />
-                                        Restore board
-                                      </button>
-                                    ) : (
-                                      <>
-                                        <button
-                                          onClick={() => {
-                                            setEdit(b);
-                                            setTitle(b.title);
-                                            setFolder(b.folder);
-                                            setMoveWorkspace(b.workspaceId);
-                                            setMenu(null);
-                                          }}
-                                        >
-                                          Rename / move
-                                        </button>
-                                        <button
-                                          onClick={() =>
-                                            run(async () => {
-                                              await actions.duplicateBoard(
-                                                b.id,
-                                              );
-                                              setMenu(null);
-                                            })
-                                          }
-                                        >
-                                          <Copy size={15} />
-                                          Duplicate
-                                        </button>
-                                        <button
-                                          onClick={() =>
-                                            run(() => actions.exportBoard(b.id))
-                                          }
-                                        >
-                                          <Download size={15} />
-                                          Export archive
-                                        </button>
-                                        <button
-                                          className="danger-text"
-                                          onClick={() =>
-                                            run(async () => {
-                                              await actions.archiveBoard(
-                                                b.id,
-                                                true,
-                                              );
-                                              setMenu(null);
-                                            })
-                                          }
-                                        >
-                                          <Trash2 size={15} />
-                                          Move to trash
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="empty-state">
-                        <div className="empty-icon">
-                          {tab === "Trash" ? (
-                            <Trash2 size={28} />
-                          ) : query ? (
-                            <Search size={28} />
-                          ) : (
-                            <Grid2X2 size={28} />
-                          )}
-                        </div>
-                        <h3>
-                          {query
-                            ? "No boards found"
-                            : tab === "Trash"
-                              ? "Trash is empty"
-                              : tab === "Favorites"
-                                ? "No favorites yet"
-                                : "No boards yet"}
-                        </h3>
-                        <p>
-                          {query
-                            ? "Try another board name."
-                            : tab === "Favorites"
-                              ? "Star a board to find it here."
-                              : tab === "Trash"
-                                ? "Boards you archive will appear here."
-                                : "Create a board or choose a template to get started."}
-                        </p>
-                        {!query && tab === "All boards" && canCreateBoards && (
-                          <button
-                            className="button primary"
-                            disabled={state.status !== "online"}
-                            onClick={() => setNewBoard(true)}
-                          >
-                            <Plus size={17} />
-                            Create your first board
-                          </button>
+                    {tab === "Overview" ? (
+                      <WorkspaceOverview
+                        boards={workspaceBoards.filter(
+                          (b) => !b.archived && b.folder !== "Templates",
                         )}
-                      </div>
-                    )}
-                  </section>
-                  {tab === "All boards" && canCreateBoards && (
-                    <section
-                      className="starter-section"
-                      aria-labelledby="starter-templates-title"
-                    >
-                      <div className="section-title">
-                        <h2 id="starter-templates-title">Starter templates</h2>
-                        <button
-                          className="text-button"
-                          onClick={() => setNewBoard(true)}
-                        >
-                          Explore templates <ArrowRight size={16} />
-                        </button>
-                      </div>
-                      <div className="template-grid">
-                        {templates.slice(1).map((t, i) => (
-                          <button
-                            className="template-card"
-                            key={t.id}
-                            onClick={() => {
-                              setTemplate(t.id);
-                              setTitle(t.name);
-                              setNewBoard(true);
-                            }}
-                          >
-                            <div
-                              className={`template-art art-${i}`}
-                              style={{ background: t.color }}
-                              aria-hidden="true"
-                            >
-                              <div className="mini-board">
-                                <b />
-                                <div>
-                                  {[0, 1, 2].map((n) => (
-                                    <span key={n}>
-                                      <i />
-                                      <i />
-                                      <i />
-                                    </span>
-                                  ))}
+                        folders={folders}
+                        members={state.members.filter(
+                          (m) => m.workspaceId === state.selectedWorkspaceId,
+                        )}
+                        activity={state.activity}
+                        thumbs={thumbs}
+                        onBoard={(b) => actions.selectBoard(b.id)}
+                        onFolder={(f) => setTab(`folder:${f}`)}
+                        onAll={() => setTab("All boards")}
+                        canCreate={canCreateBoards}
+                        teamWorkspace={!!currentWorkspace}
+                        onNewBoard={openNewBoard}
+                        onNewFolder={() => setFolderRequest((n) => n + 1)}
+                        onImport={() => fileRef.current?.click()}
+                        onInvite={() => setInviteOpen(true)}
+                      />
+                    ) : tab === "Templates" ? (
+                      <section
+                        className="boards-section"
+                        aria-label="Templates"
+                      >
+                        <div className="board-grid">
+                          {canCreateBoards && (
+                            <div className="new-strip">
+                              <NewCard
+                                index={0}
+                                icon={<LayoutTemplate size={18} />}
+                                title="New template"
+                                hint="A board your team can start from"
+                                disabled={busy}
+                                onClick={newTemplate}
+                              />
+                            </div>
+                          )}
+                          {templateCards.map((t, i) => (
+                            <TemplateCard
+                              key={t.id}
+                              index={i}
+                              name={t.name}
+                              description={t.description}
+                              shapes={t.shapes}
+                              seed={t.id}
+                              disabled={!canCreateBoards || busy}
+                              onUse={() => startFromTemplate(t.id)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ) : (
+                      <section
+                        className={`boards-section${
+                          slide && (tab === "All boards" || tab === "Trash")
+                            ? ` slide-${slide}`
+                            : ""
+                        }`}
+                        key={
+                          tab === "All boards" || tab === "Trash"
+                            ? tab
+                            : "boards"
+                        }
+                        onAnimationEnd={(event) => {
+                          if (event.target === event.currentTarget)
+                            setSlide("");
+                        }}
+                        aria-label="Board collection"
+                      >
+                        {loadingBoards ? (
+                          <div className="board-grid" aria-busy="true">
+                            {[0, 1, 2, 3, 4, 5].map((n) => (
+                              <div
+                                className="board-card skeleton-card"
+                                key={n}
+                                style={{ "--i": n } as React.CSSProperties}
+                              >
+                                <div className="board-preview" />
+                                <div className="board-card-info">
+                                  <span className="sk-line" />
+                                  <span className="sk-line short" />
                                 </div>
                               </div>
-                            </div>
-                            <strong>{t.name}</strong>
-                            <span>{t.description}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  )}
+                            ))}
+                          </div>
+                        ) : boards.length ? (
+                          <div className="board-grid">
+                            {canCreateBoards &&
+                              (tab === "All boards" ||
+                                tab.startsWith("folder:")) && (
+                                <div className="new-strip">
+                                  <NewCard
+                                    index={0}
+                                    icon={<NewBoardGlyph />}
+                                    title="Create board"
+                                    hint="Blank, or from a template"
+                                    disabled={busy}
+                                    onClick={openNewBoard}
+                                  />
+                                  <NewCard
+                                    index={1}
+                                    icon={<FileInput size={18} />}
+                                    title="Import a file"
+                                    hint=".excalidraw, .json or .canvas"
+                                    disabled={busy}
+                                    onClick={() => fileRef.current?.click()}
+                                  />
+                                </div>
+                              )}
+                            {boards.map((b, i) => (
+                              <article
+                                className="board-card"
+                                key={b.id}
+                                style={
+                                  {
+                                    "--i": Math.min(i, 12),
+                                  } as React.CSSProperties
+                                }
+                              >
+                                <button
+                                  className="board-preview"
+                                  onClick={() =>
+                                    !b.archived && actions.selectBoard(b.id)
+                                  }
+                                  aria-label={`Open ${b.title}`}
+                                >
+                                  <BoardThumbnail
+                                    scene={thumbs.get(b.id)}
+                                    seed={b.id}
+                                  />
+                                </button>
+                                {!b.archived && (
+                                  <button
+                                    className={`card-star${b.favorite ? " is-on" : ""}`}
+                                    aria-label={
+                                      b.favorite
+                                        ? `Unstar ${b.title}`
+                                        : `Star ${b.title}`
+                                    }
+                                    aria-pressed={b.favorite}
+                                    data-tip={b.favorite ? "Unstar" : "Star"}
+                                    onClick={() => actions.toggleFavorite(b.id)}
+                                  >
+                                    <Star size={15} />
+                                  </button>
+                                )}
+                                <div className="board-card-info">
+                                  <button
+                                    className="board-name"
+                                    onClick={() =>
+                                      !b.archived && actions.selectBoard(b.id)
+                                    }
+                                  >
+                                    {b.title}
+                                  </button>
+                                  <div className="board-meta">
+                                    {b.folder && tab === "All boards" && (
+                                      <span>{b.folder}</span>
+                                    )}
+                                    {b.role !== "owner" && (
+                                      <span>{b.role}</span>
+                                    )}
+                                    <span>
+                                      edited {relativeDate(b.updatedAt)}
+                                    </span>
+                                  </div>
+                                  <div className="board-menu-wrap">
+                                    <button
+                                      className="icon-button"
+                                      aria-label={`Options for ${b.title}`}
+                                      aria-expanded={menu === b.id}
+                                      onClick={(e) => {
+                                        setMenuAnchor(e.currentTarget);
+                                        setMenu(menu === b.id ? null : b.id);
+                                      }}
+                                    >
+                                      <MoreHorizontal size={19} />
+                                    </button>
+                                    {
+                                      <Popover
+                                        open={menu === b.id}
+                                        anchor={menuAnchor}
+                                        onClose={() => setMenu(null)}
+                                      >
+                                        {b.archived ? (
+                                          <button
+                                            onClick={() =>
+                                              run(async () => {
+                                                await actions.archiveBoard(
+                                                  b.id,
+                                                  false,
+                                                );
+                                                setMenu(null);
+                                              })
+                                            }
+                                          >
+                                            <ArrowLeft size={15} />
+                                            Restore board
+                                          </button>
+                                        ) : (
+                                          <>
+                                            <button
+                                              onClick={() => {
+                                                setEdit(b);
+                                                setTitle(b.title);
+                                                setFolder(b.folder);
+                                                setMoveWorkspace(b.workspaceId);
+                                                setMenu(null);
+                                              }}
+                                            >
+                                              Rename / move
+                                            </button>
+                                            <button
+                                              onClick={() =>
+                                                run(async () => {
+                                                  await actions.duplicateBoard(
+                                                    b.id,
+                                                  );
+                                                  setMenu(null);
+                                                })
+                                              }
+                                            >
+                                              <Copy size={15} />
+                                              Duplicate
+                                            </button>
+                                            <button
+                                              onClick={() =>
+                                                run(() =>
+                                                  actions.exportBoard(b.id),
+                                                )
+                                              }
+                                            >
+                                              <Download size={15} />
+                                              Export archive
+                                            </button>
+                                            <button
+                                              className="danger-text"
+                                              onClick={() =>
+                                                run(async () => {
+                                                  await actions.archiveBoard(
+                                                    b.id,
+                                                    true,
+                                                  );
+                                                  setMenu(null);
+                                                })
+                                              }
+                                            >
+                                              <Trash2 size={15} />
+                                              Move to trash
+                                            </button>
+                                          </>
+                                        )}
+                                      </Popover>
+                                    }
+                                  </div>
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        ) : (
+                          <EmptyState
+                            icon={
+                              tab === "Trash" ? (
+                                <Trash2 size={26} />
+                              ) : tab === "Favorites" ? (
+                                <Star size={26} />
+                              ) : (
+                                <Grid2X2 size={26} />
+                              )
+                            }
+                            title={
+                              tab === "Trash"
+                                ? "Trash is empty"
+                                : tab === "Favorites"
+                                  ? "No favorites yet"
+                                  : tab.startsWith("folder:")
+                                    ? "This folder is empty"
+                                    : "No boards yet"
+                            }
+                          >
+                            <p>
+                              {tab === "Favorites"
+                                ? "Star a board to find it here."
+                                : tab === "Trash"
+                                  ? "Boards you move to the trash will appear here."
+                                  : tab.startsWith("folder:")
+                                    ? "Move a board here from its menu."
+                                    : "Create a board or pick a template to get started."}
+                            </p>
+                            {tab === "All boards" && canCreateBoards && (
+                              <button
+                                className="button primary"
+                                onClick={openNewBoard}
+                              >
+                                <Plus size={17} />
+                                Create your first board
+                              </button>
+                            )}
+                          </EmptyState>
+                        )}
+                      </section>
+                    )}
+                    {tab === "All boards" &&
+                      canCreateBoards &&
+                      !loadingBoards && (
+                        <section
+                          className="starter-section"
+                          aria-labelledby="starter-templates-title"
+                        >
+                          <div className="section-title">
+                            <h2 id="starter-templates-title">
+                              Start from a template
+                            </h2>
+                            <button
+                              className="text-button"
+                              onClick={() => setTab("Templates")}
+                            >
+                              All templates <ArrowRight size={16} />
+                            </button>
+                          </div>
+                          <div className="board-grid">
+                            {templateCards
+                              .filter((t) => !t.workspace)
+                              .slice(0, 4)
+                              .map((t, i) => (
+                                <TemplateCard
+                                  key={t.id}
+                                  index={boards.length + i}
+                                  name={t.name}
+                                  description={t.description}
+                                  shapes={t.shapes}
+                                  seed={t.id}
+                                  disabled={busy}
+                                  onUse={() => startFromTemplate(t.id)}
+                                />
+                              ))}
+                          </div>
+                        </section>
+                      )}
+                  </div>
                 </div>
               </main>
             </>
@@ -793,6 +1286,11 @@ export function App() {
       {(!board || board.archived) && (
         <CommandRecovery state={state} actions={actions} />
       )}
+      {DebugAccess && !showLanding && (!board || board.archived) && (
+        <Suspense fallback={null}>
+          <DebugAccess />
+        </Suspense>
+      )}
       <TextDraftRecovery state={state} />
       {(state.error || localError) && (
         <div className="error-toast" role="alert">
@@ -809,13 +1307,28 @@ export function App() {
           </button>
         </div>
       )}
-      {(showLanding ||
-        (!invitation && !showAccount && !showConnectionGuide && settings)) && (
+      {settings &&
+        !showLanding &&
+        !invitation &&
+        !showAccount &&
+        !showConnectionGuide && (
+          <ProfileDialog
+            state={state}
+            actions={actions}
+            onGuide={openConnectionGuide}
+            onAccount={
+              account.capability ? () => setAccountOpen("account") : undefined
+            }
+            onClose={() => setSettings(false)}
+          />
+        )}
+      {showLanding && (
         <ConnectionDialog
           state={state}
           actions={actions}
           settings={settings && !showLanding}
           landing={showLanding}
+          loading={showLanding && !settled}
           behindDialog={!!invitation || showAccount || showConnectionGuide}
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
@@ -911,6 +1424,17 @@ export function App() {
           }}
         />
       )}
+      {inviteOpen && (
+        <InviteDialog
+          state={state}
+          actions={actions}
+          close={() => setInviteOpen(false)}
+          manage={() => {
+            setInviteOpen(false);
+            setWorkspaceSettings(true);
+          }}
+        />
+      )}
       {workspaceSettings && (
         <WorkspaceDialog
           state={state}
@@ -929,9 +1453,8 @@ export function App() {
         )}
       {newBoard && !showAccount && !showConnectionGuide && !invitation && (
         <Modal
-          title={
-            createWithAi ? "Create with AI" : "Make space for something good"
-          }
+          title={createWithAi ? "Create with AI" : "Create board"}
+          className={createWithAi ? undefined : "new-board-modal"}
           onClose={closeNewBoard}
         >
           {createWithAi ? (
@@ -977,74 +1500,111 @@ export function App() {
             />
           ) : (
             <>
-              <p className="muted">
-                Choose a starting point. Make it your own.
-              </p>
-              <label className="field">
-                Board name
+              <label className="new-board-name">
+                <span className="new-board-name-icon" aria-hidden="true">
+                  <NewBoardGlyph />
+                </span>
                 <input
                   autoFocus
+                  aria-label="Board name"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Untitled board"
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setNameTouched(!!e.target.value.trim());
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !busy) create();
+                  }}
+                  placeholder={
+                    templates.find((t) => t.id === template)?.name &&
+                    template !== "blank"
+                      ? templates.find((t) => t.id === template)!.name
+                      : "Untitled board"
+                  }
                 />
               </label>
-              <div className="template-options">
+              <div className="new-board-heading">
+                <span>Start from</span>
                 {account.capability?.ai && state.admission?.admitted && (
                   <button
                     type="button"
-                    className="template-option"
+                    className="ai-chip"
                     disabled={busy || state.status !== "online"}
                     onClick={() => {
                       setCreateWithAi(true);
                       if (!account.profile) setAccountOpen("ai");
                     }}
                   >
-                    <span style={{ background: "#e5e9fc" }}>
-                      <Sparkles size={20} />
-                    </span>
-                    <strong>Create with AI</strong>
+                    <Sparkles size={14} />
+                    Create with AI
                   </button>
                 )}
-                {templates.map((t) => (
-                  <button
-                    key={t.id}
-                    className={
-                      template === t.id
-                        ? "template-option selected"
-                        : "template-option"
-                    }
-                    onClick={() => {
-                      setTemplate(t.id);
-                      if (!title) setTitle(t.id === "blank" ? "" : t.name);
-                    }}
-                  >
-                    <span style={{ background: t.color }}>
-                      <LayoutTemplate size={20} />
-                    </span>
-                    <strong>{t.name}</strong>
-                    {template === t.id && <Check size={16} />}
-                  </button>
-                ))}
-                {state.boards
-                  .filter((b) => b.folder === "Templates" && !b.archived)
-                  .map((b) => (
+              </div>
+              <div className="template-picker" role="radiogroup">
+                {[
+                  ...templates.map((t) => ({
+                    id: t.id,
+                    name: t.name,
+                    hint: t.description,
+                    shapes: starterThumbs.get(t.id) ?? null,
+                    starter: t,
+                  })),
+                  ...state.boards
+                    .filter((b) => b.folder === "Templates" && !b.archived)
+                    .map((b) => ({
+                      id: b.id,
+                      name: b.title,
+                      hint: "Workspace template",
+                      shapes: thumbs.get(b.id) ?? null,
+                      starter: null,
+                    })),
+                ].map((t, i) => {
+                  const on = template === t.id;
+                  return (
                     <button
-                      className={
-                        template === b.id
-                          ? "template-option selected"
-                          : "template-option"
-                      }
-                      key={b.id}
-                      onClick={() => setTemplate(b.id)}
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      className={`template-pick ${on ? "is-selected" : ""}`}
+                      style={{ "--i": i } as React.CSSProperties}
+                      onClick={() => {
+                        setTemplate(t.id);
+                        // Until they type a name, follow the template.
+                        if (!nameTouched)
+                          setTitle(t.id === "blank" ? "" : t.name);
+                      }}
                     >
-                      <LayoutTemplate size={20} />
-                      <strong>{b.title}</strong>
-                      <small>Workspace template</small>
+                      <span className="template-pick-preview">
+                        <BoardThumbnail
+                          scene={t.shapes}
+                          seed={t.id}
+                          remember={!t.starter}
+                        />
+                        <span
+                          className="template-pick-check"
+                          aria-hidden="true"
+                        >
+                          <Check size={14} strokeWidth={3} />
+                        </span>
+                      </span>
+                      <strong>{t.name}</strong>
+                      <small>{t.hint}</small>
                     </button>
-                  ))}
+                  );
+                })}
               </div>
               <div className="modal-footer">
+                <span className="new-board-summary">
+                  Starting from{" "}
+                  <b>
+                    {template === "blank"
+                      ? "a blank board"
+                      : (templates.find((t) => t.id === template)?.name ??
+                        state.boards.find((b) => b.id === template)?.title ??
+                        "a template")}
+                  </b>
+                </span>
                 <button className="button" onClick={closeNewBoard}>
                   Cancel
                 </button>
@@ -1125,6 +1685,409 @@ export function App() {
         </Modal>
       )}
     </>
+  );
+}
+/** A dashed placeholder card that starts something new. */
+/** A small blank board with a pen stroke that draws itself on hover. */
+function NewBoardGlyph() {
+  return (
+    <svg
+      className="new-board-glyph"
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="16" height="14" rx="3.5" />
+      <path
+        className="stroke"
+        d="M5.5 12.2c1.6-3.4 3-3.6 3.8-1.5.7 1.8 2 1.9 4.9-3"
+      />
+    </svg>
+  );
+}
+function NewCard({
+  index,
+  icon,
+  title,
+  hint,
+  disabled,
+  onClick,
+}: {
+  index: number;
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+  disabled?: boolean;
+  onClick(): void;
+}) {
+  return (
+    <button
+      className="new-card"
+      style={{ "--i": Math.min(index, 12) } as React.CSSProperties}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="new-card-art" aria-hidden="true">
+        <span className="new-card-icon">{icon}</span>
+      </span>
+      <span className="new-card-info">
+        <strong>{title}</strong>
+        <small>{hint}</small>
+      </span>
+    </button>
+  );
+}
+function TemplateCard({
+  name,
+  description,
+  shapes,
+  seed,
+  index,
+  disabled,
+  onUse,
+}: {
+  name: string;
+  description: string;
+  shapes: ThumbScene | null;
+  seed: string;
+  index: number;
+  disabled: boolean;
+  onUse(): void;
+}) {
+  return (
+    <article
+      className="board-card template-card"
+      style={{ "--i": Math.min(index, 12) } as React.CSSProperties}
+    >
+      <button
+        className="board-preview"
+        disabled={disabled}
+        onClick={onUse}
+        aria-label={`Create a board from ${name}`}
+      >
+        <BoardThumbnail
+          scene={shapes}
+          seed={seed}
+          remember={!templates.some((t) => t.id === seed)}
+        />
+      </button>
+      <div className="board-card-info">
+        <button className="board-name" disabled={disabled} onClick={onUse}>
+          {name}
+        </button>
+        <div className="board-meta">
+          <span>{description}</span>
+        </div>
+      </div>
+    </article>
+  );
+}
+function serverLabel(endpoint: string) {
+  try {
+    return new URL(endpoint).host || "Connected";
+  } catch {
+    return endpoint || "Connected";
+  }
+}
+/** The workspace's home: recent boards, folders, people and what changed. */
+function OverviewPanel({
+  icon,
+  title,
+  count,
+  action,
+  className = "",
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  count?: number;
+  action?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={`overview-panel ${className}`}>
+      <header>
+        <span className="overview-panel-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <h2>{title}</h2>
+        {count !== undefined && count > 0 && (
+          <span className="overview-panel-count">{count}</span>
+        )}
+        {action}
+      </header>
+      <div className="overview-panel-body">{children}</div>
+    </section>
+  );
+}
+function OverviewEmpty({
+  title,
+  line,
+  action,
+  skeleton,
+}: {
+  title: string;
+  line: string;
+  action?: React.ReactNode;
+  /** Draws outline rows of what the list will hold behind the message. */
+  skeleton?: "people" | "folders";
+}) {
+  const message = (
+    <div className="overview-empty-state">
+      <strong>{title}</strong>
+      <span>{line}</span>
+      {action}
+    </div>
+  );
+  if (!skeleton) return message;
+  return (
+    <div className={`overview-skeleton is-${skeleton}`}>
+      <div className="overview-skeleton-rows" aria-hidden="true">
+        {[64, 48, 56].map((w, i) => (
+          <div className="overview-skeleton-row" key={i}>
+            <i className="overview-skeleton-mark" />
+            <i className="overview-skeleton-line" style={{ width: `${w}%` }} />
+            <i className="overview-skeleton-tag" />
+          </div>
+        ))}
+      </div>
+      {message}
+    </div>
+  );
+}
+function WorkspaceOverview({
+  boards,
+  folders,
+  members,
+  activity,
+  thumbs,
+  canCreate,
+  teamWorkspace,
+  onBoard,
+  onFolder,
+  onAll,
+  onNewBoard,
+  onNewFolder,
+  onImport,
+  onInvite,
+}: {
+  boards: Board[];
+  folders: string[];
+  members: DomainState["members"];
+  activity: DomainState["activity"];
+  thumbs: Map<string, ThumbScene | null>;
+  canCreate: boolean;
+  teamWorkspace: boolean;
+  onBoard(board: Board): void;
+  onFolder(name: string): void;
+  onAll(): void;
+  onNewBoard(): void;
+  onNewFolder(): void;
+  onImport(): void;
+  onInvite(): void;
+}) {
+  const recent = [...boards]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, 4);
+  const byId = new Map(boards.map((b) => [b.id, b]));
+  const events = activity
+    .filter((a) => byId.has(a.boardId))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 8);
+  return (
+    <div className="overview">
+      {canCreate && (
+        <div className="new-strip overview-actions">
+          <NewCard
+            index={0}
+            icon={<NewBoardGlyph />}
+            title="Create board"
+            hint="Blank, or from a template"
+            onClick={onNewBoard}
+          />
+          <NewCard
+            index={1}
+            icon={<FolderPlus size={18} />}
+            title="New folder"
+            hint="Group boards together"
+            onClick={onNewFolder}
+          />
+          <NewCard
+            index={2}
+            icon={<FileInput size={18} />}
+            title="Import a file"
+            hint=".excalidraw or .json"
+            onClick={onImport}
+          />
+          <NewCard
+            index={3}
+            icon={<UserPlus size={18} />}
+            title="Invite someone"
+            hint={
+              teamWorkspace
+                ? "Add a teammate to this workspace"
+                : "Start a team workspace to invite people"
+            }
+            onClick={onInvite}
+          />
+        </div>
+      )}
+      <section className="overview-section">
+        <header>
+          <h2>Recent boards</h2>
+          {boards.length > 0 && (
+            <span className="overview-panel-count">{boards.length}</span>
+          )}
+          {boards.length > 0 && (
+            <button className="overview-panel-link" onClick={onAll}>
+              See all <ArrowRight size={15} />
+            </button>
+          )}
+        </header>
+        {recent.length ? (
+          <div className="overview-recent">
+            {recent.map((b, i) => (
+              <button
+                key={b.id}
+                className="overview-board"
+                style={{ "--i": i } as React.CSSProperties}
+                onClick={() => onBoard(b)}
+              >
+                <span className="overview-thumb">
+                  <BoardThumbnail scene={thumbs.get(b.id)} seed={b.id} />
+                </span>
+                <strong>{b.title || "Untitled board"}</strong>
+                <small>
+                  {b.folder ? `${b.folder} · ` : ""}Edited{" "}
+                  {relativeDate(b.updatedAt)}
+                </small>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <OverviewEmpty
+            title="No boards yet"
+            line="Boards you make in this workspace will show up here."
+            action={
+              canCreate && (
+                <button className="button primary" onClick={onNewBoard}>
+                  Create board
+                </button>
+              )
+            }
+          />
+        )}
+      </section>
+      <OverviewPanel
+        icon={<Folder size={16} />}
+        title="Folders"
+        count={folders.length}
+      >
+        {folders.length ? (
+          <ul className="overview-list">
+            {folders.map((f) => {
+              const n = boards.filter((b) => b.folder === f).length;
+              return (
+                <li key={f}>
+                  <button onClick={() => onFolder(f)}>
+                    <span className="overview-folder-icon">
+                      <Folder size={16} />
+                    </span>
+                    <span>{f}</span>
+                    <small>
+                      {n} {n === 1 ? "board" : "boards"}
+                    </small>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <OverviewEmpty
+            skeleton="folders"
+            title="No folders yet"
+            line="Folders keep related boards together."
+            action={
+              canCreate && (
+                <button className="button" onClick={onNewFolder}>
+                  New folder
+                </button>
+              )
+            }
+          />
+        )}
+      </OverviewPanel>
+      <OverviewPanel
+        icon={<Users size={16} />}
+        title="People"
+        count={members.length}
+      >
+        {members.length ? (
+          <ul className="overview-list">
+            {members.map((m) => (
+              <li key={m.id}>
+                <span className="overview-person">
+                  <span className="avatar">{initial(m.name)}</span>
+                  <span>{m.name || "Unnamed"}</span>
+                  <small>{m.role}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <OverviewEmpty
+            skeleton="people"
+            title="Just you for now"
+            line={
+              teamWorkspace
+                ? "Invite teammates to work on boards together."
+                : "Personal boards are yours. A team workspace lets you work with others."
+            }
+            action={
+              canCreate && (
+                <button className="button" onClick={onInvite}>
+                  {teamWorkspace ? "Invite someone" : "Create a team workspace"}
+                </button>
+              )
+            }
+          />
+        )}
+      </OverviewPanel>
+      <OverviewPanel
+        className="is-wide"
+        icon={<HistoryIcon size={16} />}
+        title="Activity"
+      >
+        {events.length ? (
+          <ol className="overview-activity">
+            {events.map((a) => (
+              <li key={a.id}>
+                <span className="avatar">{initial(a.actorName)}</span>
+                <span>
+                  <strong>{a.actorName}</strong>{" "}
+                  {a.kind.replaceAll("_", " ").toLowerCase()}{" "}
+                  <button
+                    className="link-button"
+                    onClick={() => onBoard(byId.get(a.boardId)!)}
+                  >
+                    {byId.get(a.boardId)?.title || "Untitled board"}
+                  </button>
+                </span>
+                <time>{relativeDate(a.createdAt)}</time>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <OverviewEmpty
+            title="Nothing has happened yet"
+            line="Edits, comments and checkpoints across this workspace appear here."
+          />
+        )}
+      </OverviewPanel>
+    </div>
   );
 }
 function relativeDate(value: number) {

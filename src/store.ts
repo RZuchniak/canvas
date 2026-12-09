@@ -1082,13 +1082,8 @@ function selectBoard(boardId: string | null) {
     snapshots: [],
     drafts: [],
   });
-  history.replaceState(
-    {},
-    "",
-    location.pathname +
-      location.search +
-      (boardId ? `#board=${encodeURIComponent(boardId)}` : ""),
-  );
+  // The page's address and Back history follow the selection in useHistory
+  // (App.tsx), so each page or board the person opens is its own entry.
   if (boardId && connection?.isActive) {
     const epoch = sessionEpoch,
       client = connection;
@@ -2374,6 +2369,7 @@ export const actions: CanvasActions = {
   redeemInvite: (token) => invoke("redeemInvite", { token }),
   saveSnapshot: (boardId, label) =>
     invoke("saveSnapshot", { boardId, id: crypto.randomUUID(), label }),
+  renameSnapshot: (id, label) => invoke("renameSnapshot", { id, label }),
   restoreSnapshot,
   setTimer: (boardId, seconds) => invoke("setTimer", { boardId, seconds }),
   startVoting: (boardId, budget) => invoke("startVoting", { boardId, budget }),

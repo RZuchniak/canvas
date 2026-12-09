@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, Server } from "lucide-react";
 import { Modal } from "../App";
+import { LandingArt } from "./LandingArt";
+import { QuietBoundary } from "./QuietBoundary";
 import type { CanvasActions, CanvasState } from "../domain";
 import { instanceOrigin, type parseInstanceSetup } from "../instances";
 
@@ -59,8 +61,8 @@ export function InstanceConnectionGuide({
               </span>
             </li>
           </ol>
-          <details className="onboarding-details">
-            <summary>Set up my own server</summary>
+          <section className="guide-setup">
+            <h3>Set up your own server</h3>
             <p>
               From your Canvas checkout on a Linux server with Docker Compose,
               run the installer. Point your hostname at the server and allow
@@ -74,9 +76,9 @@ export function InstanceConnectionGuide({
             </p>
             <p>
               After connecting, the installer may ask for your identity. Find it
-              under Connection settings → Advanced connection settings.
+              under Connection settings, with Advanced settings switched on.
             </p>
-          </details>
+          </section>
           <div className="modal-footer">
             <button
               ref={continueButton}
@@ -172,6 +174,7 @@ export function ConnectionDialog({
   onAccount,
   onClose,
   landing = false,
+  loading = false,
   behindDialog = false,
   onInvitation,
 }: {
@@ -182,6 +185,8 @@ export function ConnectionDialog({
   onAccount?: () => void;
   onClose: () => void;
   landing?: boolean;
+  /** Startup is still settling; hold a steady placeholder instead of flashing states. */
+  loading?: boolean;
   behindDialog?: boolean;
   onInvitation?: (value: string) => void;
 }) {
@@ -210,15 +215,9 @@ export function ConnectionDialog({
     ? "Connection settings"
     : online
       ? "Set up your profile"
-      : "Welcome to Canvas";
+      : "Open your workspace";
   const content = (
     <>
-      {!online && !settings && (
-        <p className="onboarding-description">
-          Open a shared board, join your organization, or connect a Canvas
-          server you run.
-        </p>
-      )}
       {online && (
         <form
           id={profileForm}
@@ -272,25 +271,30 @@ export function ConnectionDialog({
         </div>
       )}
       {(settings || landing || !online) && (
-        <div className="connection-options">
-          <button
-            type="button"
-            className={online ? "button" : "button primary"}
-            disabled={busy}
-            onClick={onGuide}
-          >
-            <Server size={16} /> Connect to an instance
-          </button>
-          {!online && state.displayName && state.status !== "connecting" && (
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() => void run(actions.reconnect)}
-            >
-              Reconnect
-            </button>
-          )}
-        </div>
+        <ConnectForm
+          key={`${state.endpoint}|${state.database}`}
+          state={state}
+          busy={busy}
+          showAddress={!online}
+          onGuide={onGuide}
+          connectInstance={(address) =>
+            run(async () => {
+              await actions.connectInstance(instanceOrigin(address));
+              if (state.displayName) onClose();
+            })
+          }
+          connectEndpoint={(endpoint, database, token) =>
+            run(async () => {
+              await actions.connect(endpoint, database, token);
+              if (state.displayName) onClose();
+            })
+          }
+          reconnect={
+            !online && state.displayName && state.status !== "connecting"
+              ? () => void run(actions.reconnect)
+              : undefined
+          }
+        />
       )}
       {!settings && !online && state.status === "connecting" && (
         <p className="connection-progress" role="status">
@@ -298,43 +302,44 @@ export function ConnectionDialog({
         </p>
       )}
       {onInvitation && (
-        <details className="onboarding-details">
-          <summary>Use an invitation link</summary>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              try {
-                onInvitation(invitation.trim());
-                setInviteError("");
-              } catch (failure) {
-                setInviteError(
-                  failure instanceof Error ? failure.message : String(failure),
-                );
-              }
-            }}
-          >
-            <label className="field">
-              Invitation URL
+        <form
+          className="invite-inline"
+          onSubmit={(event) => {
+            event.preventDefault();
+            try {
+              onInvitation(invitation.trim());
+              setInviteError("");
+            } catch (failure) {
+              setInviteError(
+                failure instanceof Error ? failure.message : String(failure),
+              );
+            }
+          }}
+        >
+          <label className="field">
+            Have an invitation link?
+            <span className="input-row">
               <input
                 type="url"
                 value={invitation}
                 required
+                placeholder="Paste the link you were sent"
                 onChange={(event) => {
                   setInvitation(event.target.value);
                   setInviteError("");
                 }}
               />
-            </label>
-            {inviteError && (
-              <p className="inline-error" role="alert">
-                {inviteError}
-              </p>
-            )}
-            <button className="button" disabled={!invitation.trim()}>
-              Open invitation
-            </button>
-          </form>
-        </details>
+              <button className="button" disabled={!invitation.trim()}>
+                Open
+              </button>
+            </span>
+          </label>
+          {inviteError && (
+            <p className="inline-error" role="alert">
+              {inviteError}
+            </p>
+          )}
+        </form>
       )}
       {state.authEnabled && (
         <div className="connection-options">
@@ -355,41 +360,6 @@ export function ConnectionDialog({
             </button>
           )}
         </div>
-      )}
-      {(settings || !online) && (
-        <details className="onboarding-details">
-          <summary>Advanced connection settings</summary>
-          {state.identity && (
-            <label className="field">
-              Your identity
-              <input
-                readOnly
-                value={state.identity}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </label>
-          )}
-          <AdvancedConnection
-            key={`${state.endpoint}|${state.database}`}
-            endpoint={state.endpoint}
-            database={state.database}
-            busy={busy}
-            connect={(endpoint, database, token) =>
-              void run(async () => {
-                await actions.connect(endpoint, database, token);
-                if (state.displayName) onClose();
-              })
-            }
-          />
-          <a
-            className="text-button connection-report"
-            href={`${state.instance?.origin || ""}/security/report`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Report a security issue privately
-          </a>
-        </details>
       )}
       {(error || state.error) && (
         <p className="inline-error" role="alert">
@@ -438,27 +408,37 @@ export function ConnectionDialog({
   if (landing)
     return (
       <main className="canvas-landing" inert={behindDialog || undefined}>
-        <section className="onboarding-modal landing-content">
-          <div className="landing-wordmark">
+        <QuietBoundary>
+          <LandingArt />
+        </QuietBoundary>
+        <section
+          className="onboarding-modal landing-content"
+          aria-busy={loading || undefined}
+        >
+          <div className="landing-wordmark is-floating">
             <span className="brand-mark" aria-hidden="true">
               <i />
               <i />
               <i />
             </span>
-            Canvas
+            canvas
           </div>
-          <h1>{title}</h1>
-          {content}
+          {loading ? (
+            <div className="landing-loading" role="status">
+              <span className="visually-hidden">Loading canvas…</span>
+              <div className="sk-line title" />
+              <div className="sk-line" />
+              <div className="sk-line short" />
+              <div className="sk-field" />
+              <div className="sk-button" />
+            </div>
+          ) : (
+            <div className="landing-swap" key={title}>
+              <h1>{title}</h1>
+              {content}
+            </div>
+          )}
         </section>
-        <div className="landing-art" aria-hidden="true">
-          <div className="landing-preview">
-            <span />
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
       </main>
     );
   return (
@@ -472,55 +452,156 @@ export function ConnectionDialog({
   );
 }
 
-function AdvancedConnection({
-  endpoint,
-  database,
+// Connect from the page itself: the server address and one button. The
+// Advanced switch slides in the lower-level fields without a collapsible.
+export function ConnectForm({
+  state,
   busy,
-  connect,
+  showAddress,
+  onGuide,
+  connectInstance,
+  connectEndpoint,
+  reconnect,
 }: {
-  endpoint: string;
-  database: string;
+  state: CanvasState;
   busy: boolean;
-  connect: (endpoint: string, database: string, token?: string) => void;
+  showAddress: boolean;
+  onGuide: () => void;
+  connectInstance: (address: string) => void;
+  connectEndpoint: (endpoint: string, database: string, token?: string) => void;
+  reconnect?: () => void;
 }) {
-  const [address, setAddress] = useState(endpoint);
-  const [name, setName] = useState(database);
+  const [address, setAddress] = useState(state.instance?.origin || "");
+  const [advanced, setAdvanced] = useState(false);
+  const [endpoint, setEndpoint] = useState(state.endpoint);
+  const [database, setDatabase] = useState(state.database);
   const [token, setToken] = useState("");
+  const switchId = useId();
+  const useEndpoint = advanced && (!showAddress || !address.trim());
   return (
     <form
+      className="connect-form"
       onSubmit={(event) => {
         event.preventDefault();
-        connect(address, name, token || undefined);
+        if (useEndpoint)
+          connectEndpoint(endpoint, database, token || undefined);
+        else connectInstance(address);
       }}
     >
-      <label className="field">
-        Server endpoint
-        <input
-          required
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
-        />
-      </label>
-      <label className="field">
-        Database
-        <input
-          required
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      <label className="field">
-        Identity token (optional)
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-        />
-      </label>
-      <button className="button" disabled={busy}>
-        Connect with endpoint
-      </button>
+      {showAddress && (
+        <label className="field">
+          Canvas server address
+          <span className="input-row">
+            <input
+              type="url"
+              autoCapitalize="none"
+              autoComplete="url"
+              spellCheck={false}
+              disabled={busy}
+              required={!advanced}
+              value={address}
+              placeholder="https://canvas.example.org"
+              onChange={(event) => setAddress(event.target.value)}
+            />
+            <button
+              className="button primary"
+              disabled={busy || (!address.trim() && !useEndpoint)}
+            >
+              {busy ? "Connecting…" : "Connect"}
+            </button>
+          </span>
+        </label>
+      )}
+      <div
+        className={`advanced-wrap ${advanced ? "is-open" : ""}`}
+        inert={!advanced || undefined}
+        aria-hidden={!advanced || undefined}
+      >
+        <div className="advanced-fields">
+          {state.identity && (
+            <label className="field">
+              Your identity
+              <input
+                readOnly
+                value={state.identity}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+          )}
+          <div className="field-pair">
+            <label className="field">
+              Server endpoint
+              <input
+                required={useEndpoint}
+                value={endpoint}
+                onChange={(event) => setEndpoint(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              Database
+              <input
+                required={useEndpoint}
+                value={database}
+                onChange={(event) => setDatabase(event.target.value)}
+              />
+            </label>
+          </div>
+          <label className="field">
+            Identity token (optional)
+            <input
+              type="password"
+              autoComplete="off"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+            />
+          </label>
+          {!showAddress || !address.trim() ? (
+            <button className="button" disabled={busy}>
+              Connect with endpoint
+            </button>
+          ) : (
+            <p className="field-hint">
+              Clear the server address to connect with these instead.
+            </p>
+          )}
+          <a
+            className="text-button connection-report"
+            href={`${state.instance?.origin || ""}/security/report`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Report a security issue privately
+          </a>
+        </div>
+      </div>
+      <div className="connect-links">
+        <label className="switch" htmlFor={switchId}>
+          <input
+            id={switchId}
+            type="checkbox"
+            role="switch"
+            checked={advanced}
+            onChange={(event) => setAdvanced(event.target.checked)}
+          />
+          <span aria-hidden="true" />
+          Advanced settings
+        </label>
+        {reconnect && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy}
+            onClick={reconnect}
+          >
+            Reconnect
+          </button>
+        )}
+        {showAddress && (
+          <button type="button" className="text-button" onClick={onGuide}>
+            Run your own server
+          </button>
+        )}
+      </div>
     </form>
   );
 }

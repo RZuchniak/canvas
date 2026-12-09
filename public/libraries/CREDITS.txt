@@ -1,0 +1,16 @@
+Excalidraw libraries bundled with Canvas
+
+Taken from https://github.com/excalidraw/excalidraw-libraries,
+published under the MIT License (Copyright (c) 2020 Excalidraw).
+
+- Basic shapes by Pablo Gil Fernández (pgilfernandez/basic-shapes.excalidrawlib)
+- Sticky Notes by ferminrp (ferminrp/post-it.excalidrawlib)
+- Simple Sticky Notes by kleinpetr (kleinpetr/simple-sticky-notes.excalidrawlib)
+- Flow Chart Symbols by Fin (finfin/flow-chart-symbols.excalidrawlib)
+- Decision flow control by James Wiens (aretecode/decision-flow-control.excalidrawlib)
+- Basic UX/wireframing elements by gabi.macakova (gabrielamacakova/basic-ux-wireframing-elements.excalidrawlib)
+- Stick Figures by Youri Tjang (youritjang/stick-figures.excalidrawlib)
+- Stick people by David Hurt (dhtoran/stick-people.excalidrawlib)
+- Emojis by Anumitha Apollo (anumithaapollo12/emojis.excalidrawlib)
+- some-handdrawn-signs by Marc (kwirke/some-handdrawn-signs.excalidrawlib)
+- Gantt Diagram by ferminrp (ferminrp/gantt.excalidrawlib)

@@ -9,6 +9,7 @@ import {
   Flag,
   History,
   MessageSquare,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -24,8 +25,20 @@ import type {
 } from "../domain";
 import { CommentThread } from "./CommentThread";
 import { Modal } from "../App";
+import { EmptyState } from "./EmptyState";
 import { accessibleBoardLink } from "../instances";
 import { selectedWorkshopNotes, workshopRecap } from "../workshop-recap";
+/** "Today 2:14 PM", "Yesterday 9:02 AM" or "Dec 3, 4:30 PM". */
+function when(at: number) {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  const start = day.getTime();
+  if (at >= start) return `Today ${time}`;
+  if (at >= start - 86_400_000) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
+}
 type Props = {
   kind: string;
   board: Board;
@@ -53,6 +66,7 @@ export function BoardPanels({
   const [draftDirty, setDraftDirty] = useState(false);
   const [assignee, setAssignee] = useState("");
   const [confirmRestore, setConfirmRestore] = useState("");
+  const [renaming, setRenaming] = useState("");
   const [recap, setRecap] = useState<string | null>(null);
   const [copyError, setCopyError] = useState("");
   const editable = board.role === "owner" || board.role === "editor";
@@ -113,9 +127,9 @@ export function BoardPanels({
             ))}
         </div>
         {!state.comments.some((c) => c.boardId === board.id) && (
-          <p className="empty-panel">
-            No comments yet. Start the conversation.
-          </p>
+          <EmptyState variant="list" compact title="No comments yet">
+            <p>Start the conversation below.</p>
+          </EmptyState>
         )}
         {canComment && (
           <form
@@ -154,9 +168,17 @@ export function BoardPanels({
         )}
       </div>
     );
-  if (kind === "history")
+  if (kind === "history") {
+    const checkpoints = state.snapshots
+      .filter((s) => s.boardId === board.id)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const activity = state.activity
+      .filter((a) => a.boardId === board.id)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 50);
+    const nextCheckpointName = `Checkpoint ${checkpoints.length + 1}`;
     return (
-      <div className="panel-content">
+      <div className="panel-content history-panel">
         {editable &&
           state.sceneGenerations
             .filter((g) => g.boardId === board.id && g.state === "staging")
@@ -191,114 +213,146 @@ export function BoardPanels({
                 </button>
               </div>
             ))}
-        <div className="panel-intro">
-          <History size={24} />
-          <h3>Every chapter, kept safe.</h3>
-          <p>
-            Save a named checkpoint before a big change. Restoring preserves the
-            current board in history.
-          </p>
-        </div>
         {editable && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(async () => {
-                await actions.saveSnapshot(board.id, label.trim());
-                setLabel("");
-              });
-            }}
-          >
-            <label className="field">
-              Checkpoint name
-              <input
-                placeholder="Before our next session"
-                required
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-              />
-            </label>
-            <button className="button primary" disabled={!label.trim()}>
-              <Plus size={16} />
+          <div className="history-save">
+            <button
+              className="button primary"
+              onClick={() =>
+                run(() => actions.saveSnapshot(board.id, nextCheckpointName))
+              }
+            >
+              <Flag size={16} />
               Save checkpoint
             </button>
-          </form>
+            <span>Keeps the board as it is now. Rename it any time.</span>
+          </div>
         )}
-        <h3>Checkpoints</h3>
-        {state.snapshots
-          .filter((s) => s.boardId === board.id)
-          .sort((a, b) => b.createdAt - a.createdAt)
-          .map((s) => (
-            <article className="checkpoint" key={s.id}>
-              <span className="checkpoint-icon">
-                <Flag size={17} />
-              </span>
-              <div>
-                <strong>{s.label}</strong>
-                <small>
-                  {s.authorName} · {new Date(s.createdAt).toLocaleString()}
-                  {s.archiveId ? " · stored on disk" : ""}
-                </small>
-                {editable &&
-                  (confirmRestore === s.id ? (
-                    <div className="restore-confirm">
-                      <p>
-                        Restore this version? Your current board will be
-                        preserved.
-                      </p>
-                      <button
-                        className="button"
-                        onClick={() => setConfirmRestore("")}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        className="button primary"
-                        onClick={() =>
-                          run(async () => {
-                            await actions.restoreSnapshot(s.id);
-                            setConfirmRestore("");
-                          })
-                        }
-                      >
-                        Restore
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      className="text-button"
-                      onClick={() => setConfirmRestore(s.id)}
+        <h3 className="history-heading">
+          Checkpoints <span className="count">{checkpoints.length}</span>
+        </h3>
+        {checkpoints.length ? (
+          <div className="checkpoint-list">
+            {checkpoints.map((s) => (
+              <article className="checkpoint" key={s.id}>
+                <span className="checkpoint-icon">
+                  <Flag size={16} />
+                </span>
+                <div className="checkpoint-body">
+                  {renaming === s.id ? (
+                    <form
+                      className="checkpoint-rename"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const next = label.trim();
+                        setRenaming("");
+                        if (next && next !== s.label)
+                          run(() => actions.renameSnapshot(s.id, next));
+                      }}
                     >
-                      <RotateCcw size={13} />
-                      Restore version
-                    </button>
-                  ))}
-              </div>
-            </article>
-          ))}
-        {!state.snapshots.some((s) => s.boardId === board.id) && (
-          <p className="empty-panel">
-            Your saved checkpoints will appear here.
-          </p>
-        )}
-        <h3>Activity</h3>
-        <div className="activity-list">
-          {state.activity
-            .filter((a) => a.boardId === board.id)
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .slice(0, 50)
-            .map((a) => (
-              <div key={a.id}>
-                <span className="activity-dot" />
-                <p>
-                  <strong>{a.actorName}</strong> {a.kind.replaceAll("_", " ")}
-                  <small>{new Date(a.createdAt).toLocaleString()}</small>
-                </p>
-              </div>
+                      <input
+                        autoFocus
+                        aria-label="Checkpoint name"
+                        value={label}
+                        maxLength={200}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => setLabel(e.target.value)}
+                        onBlur={(e) => e.currentTarget.form?.requestSubmit()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setRenaming("");
+                        }}
+                      />
+                    </form>
+                  ) : (
+                    <strong
+                      className={editable ? "is-renamable" : ""}
+                      title={editable ? "Rename" : undefined}
+                      onClick={() => {
+                        if (!editable) return;
+                        setLabel(s.label);
+                        setRenaming(s.id);
+                      }}
+                    >
+                      {s.label}
+                      {editable && <Pencil size={12} />}
+                    </strong>
+                  )}
+                  <small>
+                    {s.authorName} · {when(s.createdAt)}
+                    {s.archiveId ? " · stored on disk" : ""}
+                  </small>
+                  {editable && confirmRestore === s.id && (
+                    <div className="restore-confirm">
+                      <p>Go back to this version? The board as it is now will be kept.</p>
+                      <div>
+                        <button
+                          className="button"
+                          onClick={() => setConfirmRestore("")}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="button primary"
+                          onClick={() =>
+                            run(async () => {
+                              await actions.restoreSnapshot(s.id);
+                              setConfirmRestore("");
+                            })
+                          }
+                        >
+                          Restore
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {editable && confirmRestore !== s.id && (
+                  <button
+                    className="checkpoint-restore"
+                    data-tip="Restore this version"
+                    aria-label={`Restore ${s.label}`}
+                    onClick={() => setConfirmRestore(s.id)}
+                  >
+                    <RotateCcw size={15} />
+                  </button>
+                )}
+              </article>
             ))}
-        </div>
+          </div>
+        ) : (
+          <div className="tree-empty">
+            <strong>No checkpoints yet</strong>
+            <span>
+              {editable
+                ? "Save one before a big change, so you can always go back."
+                : "Checkpoints the team saves will show up here."}
+            </span>
+          </div>
+        )}
+        <h3 className="history-heading">Activity</h3>
+        {activity.length ? (
+          <ol className="activity-timeline">
+            {activity.map((a) => (
+              <li key={a.id}>
+                <span className="activity-avatar">
+                  {(a.actorName || "?").trim().charAt(0).toUpperCase()}
+                </span>
+                <p>
+                  <strong>{a.actorName}</strong>{" "}
+                  {a.kind.replaceAll("_", " ").toLowerCase()}
+                  <small>{when(a.createdAt)}</small>
+                </p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="tree-empty">
+            <strong>Nothing has happened yet</strong>
+            <span>Edits, comments and checkpoints on this board appear here.</span>
+          </div>
+        )}
       </div>
     );
+  }
   const totals = state.voteResults
     .filter((result) => result.boardId === board.id)
     .sort(
@@ -306,15 +360,11 @@ export function BoardPanels({
     );
   return (
     <div className="panel-content workshop-panel">
-      <p className="muted">
-        A few simple tools to help everyone do their best thinking.
-      </p>
       <section>
         <h3>
           <Clock3 size={18} />
           Shared timer
         </h3>
-        <p>Keep the session moving, together.</p>
         {editable && (
           <div className="inline-form">
             <label className="number-field">
@@ -323,29 +373,32 @@ export function BoardPanels({
                 type="number"
                 min="1"
                 max="180"
+                disabled={!!workshop?.timerRunning}
                 value={minutes}
                 onChange={(e) => setMinutes(Number(e.target.value))}
               />
               <span>min</span>
             </label>
-            <button
-              className="button primary"
-              disabled={minutes < 1 || minutes > 180}
-              onClick={() =>
-                run(() => actions.setTimer(board.id, minutes * 60))
-              }
-            >
-              <Play size={15} />
-              Start
-            </button>
-            <button
-              className="icon-button"
-              aria-label="Stop timer"
-              disabled={!workshop?.timerRunning}
-              onClick={() => run(() => actions.setTimer(board.id, 0))}
-            >
-              <Square size={16} />
-            </button>
+            {workshop?.timerRunning ? (
+              <button
+                className="button danger timer-toggle"
+                onClick={() => run(() => actions.setTimer(board.id, 0))}
+              >
+                <Square size={14} fill="currentColor" />
+                Stop
+              </button>
+            ) : (
+              <button
+                className="button primary timer-toggle"
+                disabled={minutes < 1 || minutes > 180}
+                onClick={() =>
+                  run(() => actions.setTimer(board.id, minutes * 60))
+                }
+              >
+                <Play size={15} fill="currentColor" />
+                Start
+              </button>
+            )}
           </div>
         )}
         {!editable && (
@@ -522,30 +575,40 @@ export function BoardPanels({
           <CheckCheck size={18} />
           Action items
         </h3>
-        <p>Give the next step a name and an owner.</p>
-        <div className="action-items">
-          {actionItems.map((a) => (
-            <label
-              className={a.done ? "action-item done" : "action-item"}
-              key={a.id}
-            >
-              <input
-                type="checkbox"
-                checked={a.done}
-                disabled={!editable}
-                onChange={(e) =>
-                  run(() => actions.toggleActionItem(a.id, e.target.checked))
-                }
-              />
-              <span>
-                {a.body}
-                <small>{a.assignee || "Unassigned"}</small>
-              </span>
-            </label>
-          ))}
-        </div>
+        {actionItems.length ? (
+          <ul className="action-items">
+            {actionItems.map((a) => (
+              <li key={a.id} className={a.done ? "action-item done" : "action-item"}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={a.done}
+                    disabled={!editable}
+                    onChange={(e) =>
+                      run(() => actions.toggleActionItem(a.id, e.target.checked))
+                    }
+                  />
+                  <span className="action-check" aria-hidden="true">
+                    <Check size={12} strokeWidth={3.2} />
+                  </span>
+                  <span className="action-text">{a.body}</span>
+                </label>
+                <span
+                  className={`action-owner${a.assignee ? "" : " is-empty"}`}
+                >
+                  {a.assignee || "Unassigned"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="action-empty">
+            No action items yet. Add the next steps as the session goes.
+          </p>
+        )}
         {editable && (
           <form
+            className="action-add"
             onSubmit={(e) => {
               e.preventDefault();
               run(async () => {
@@ -559,46 +622,74 @@ export function BoardPanels({
               });
             }}
           >
-            <label className="field">
-              Next step
-              <input
-                required
-                placeholder="What happens next?"
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Assignee
-              <input
-                placeholder="Who’s taking this forward?"
-                value={assignee}
-                onChange={(e) => setAssignee(e.target.value)}
-              />
-            </label>
-            <button className="button" disabled={!body.trim()}>
-              <Plus size={15} />
-              Add action item
+            <input
+              required
+              aria-label="Next step"
+              placeholder="Add a next step"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+            <input
+              aria-label="Assignee"
+              className="action-add-owner"
+              placeholder="Who"
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+            />
+            <button
+              className="action-add-button"
+              aria-label="Add action item"
+              disabled={!body.trim()}
+            >
+              <Plus size={16} />
             </button>
           </form>
         )}
-        <button
-          className="button"
-          disabled={!state.boardLoaded}
-          onClick={() => {
-            setCopyError("");
-            setRecap(
-              workshopRecap(
-                board.title,
-                accessibleBoardLink(location.origin, board.id, state.instance),
-                selectedWorkshopNotes(state.elements, selected),
-                actionItems,
-              ),
-            );
-          }}
-        >
-          <Copy size={15} /> Workshop recap
-        </button>
+        <div className="action-footer">
+          <button
+            className="button"
+            disabled={!state.boardLoaded}
+            onClick={() => {
+              setCopyError("");
+              setRecap(
+                workshopRecap(
+                  board.title,
+                  accessibleBoardLink(location.origin, board.id, state.instance),
+                  selectedWorkshopNotes(state.elements, selected),
+                  actionItems,
+                ),
+              );
+            }}
+          >
+            <Copy size={15} /> Recap
+          </button>
+          {actionItems.length > 0 && (
+            <button
+              className="button"
+              onClick={() => {
+                const content =
+                  "Action,Assignee,Completed\r\n" +
+                  actionItems
+                    .map((a) =>
+                      [a.body, a.assignee, a.done ? "Yes" : "No"]
+                        .map((s) => '"' + s.replaceAll('"', '""') + '"')
+                        .join(","),
+                    )
+                    .join("\r\n");
+                const url = URL.createObjectURL(
+                  new Blob([content], { type: "text/csv" }),
+                );
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${board.title}-actions.csv`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+              }}
+            >
+              <Download size={15} /> Export CSV
+            </button>
+          )}
+        </div>
         {recap !== null && (
           <Modal title="Workshop recap" onClose={() => setRecap(null)}>
             <p className="onboarding-description">
@@ -637,33 +728,6 @@ export function BoardPanels({
               </button>
             </div>
           </Modal>
-        )}
-        {actionItems.length > 0 && (
-          <button
-            className="text-button"
-            onClick={() => {
-              const content =
-                "Action,Assignee,Completed\r\n" +
-                actionItems
-                  .map((a) =>
-                    [a.body, a.assignee, a.done ? "Yes" : "No"]
-                      .map((s) => '"' + s.replaceAll('"', '""') + '"')
-                      .join(","),
-                  )
-                  .join("\r\n");
-              const url = URL.createObjectURL(
-                new Blob([content], { type: "text/csv" }),
-              );
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = `${board.title}-actions.csv`;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 2000);
-            }}
-          >
-            <Download size={14} />
-            Export action items
-          </button>
         )}
       </section>
       <section>

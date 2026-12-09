@@ -44,7 +44,11 @@ export function WorkspaceDialog({
     }
   };
   return (
-    <Modal title="Workspaces and members" onClose={close}>
+    <Modal
+      title={workspace ? `${workspace.name} settings` : "Workspace settings"}
+      onClose={close}
+      className="compact-modal"
+    >
       <p className="muted">
         Boards are private until their owner shares them. Workspace
         administrators manage membership and can recover boards whose owner has
@@ -57,24 +61,6 @@ export function WorkspaceDialog({
             : "This instance requires an invitation. Sign in, then redeem your workspace invitation below."}
         </p>
       )}
-      <label className="field">
-        Workspace
-        <select
-          aria-label="Workspace"
-          value={state.selectedWorkspaceId}
-          onChange={(e) => {
-            actions.selectWorkspace(e.target.value);
-            setLink("");
-          }}
-        >
-          <option value="">Personal and guest boards</option>
-          {state.workspaces.map((w) => (
-            <option value={w.id} key={w.id}>
-              {w.name}
-            </option>
-          ))}
-        </select>
-      </label>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -110,30 +96,6 @@ export function WorkspaceDialog({
           Join workspace
         </button>
       </form>
-      {state.admission?.admitted && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await actions.createWorkspace(name.trim());
-              setName("");
-            });
-          }}
-        >
-          <label className="field">
-            New workspace name
-            <input
-              required
-              maxLength={100}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <button className="button" disabled={busy || !name.trim()}>
-            Create workspace
-          </button>
-        </form>
-      )}
       {workspace && (
         <>
           <h3>Members of {workspace.name}</h3>
@@ -355,98 +317,10 @@ export function WorkspaceDialog({
           )}
         </>
       )}
-      {state.admission?.admitted && (
-        <>
-          <h3>Folders</h3>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                await actions.createFolder(folder.trim());
-                setFolder("");
-              });
-            }}
-          >
-            <label className="field">
-              New folder name
-              <input
-                required
-                value={folder}
-                maxLength={100}
-                onChange={(e) => setFolder(e.target.value)}
-              />
-            </label>
-            <button className="button" disabled={busy || !folder.trim()}>
-              Create folder
-            </button>
-          </form>
-          {state.folders
-            .filter((f) => f.workspaceId === state.selectedWorkspaceId)
-            .map((f) => (
-              <FolderRow
-                key={f.id}
-                folder={f}
-                actions={actions}
-                editable={!workspace || admin}
-                busy={busy}
-                run={run}
-              />
-            ))}
-        </>
-      )}
       {state.admission?.admin && (
         <OperatorPanel state={state} actions={actions} />
       )}
       {error && <p role="alert">{error}</p>}
     </Modal>
-  );
-}
-function FolderRow({
-  folder,
-  actions,
-  editable,
-  busy,
-  run,
-}: {
-  folder: CanvasState["folders"][number];
-  actions: CanvasActions;
-  editable: boolean;
-  busy: boolean;
-  run(fn: () => Promise<unknown>): Promise<void>;
-}) {
-  const [name, setName] = useState(folder.name);
-  return (
-    <div className="member-row">
-      <input
-        aria-label={`Folder name for ${folder.name}`}
-        value={name}
-        disabled={!editable}
-        onChange={(e) => setName(e.target.value)}
-      />
-      {editable && (
-        <>
-          <button
-            className="button"
-            disabled={busy || !name.trim() || name === folder.name}
-            onClick={() =>
-              void run(() =>
-                actions.updateFolder(folder.id, name.trim(), false),
-              )
-            }
-          >
-            Rename folder
-          </button>
-          <button
-            className="button"
-            disabled={busy}
-            onClick={() =>
-              void run(() => actions.updateFolder(folder.id, "", true))
-            }
-          >
-            Remove folder
-          </button>
-        </>
-      )}
-    </div>
   );
 }

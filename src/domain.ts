@@ -361,6 +361,7 @@ export interface CanvasActions {
   revokeInvite(id: string): Promise<void>;
   redeemInvite(token: string): Promise<void>;
   saveSnapshot(boardId: string, label: string): Promise<void>;
+  renameSnapshot(id: string, label: string): Promise<void>;
   restoreSnapshot(id: string): Promise<void>;
   setTimer(boardId: string, seconds: number): Promise<void>;
   startVoting(boardId: string, budget: number): Promise<void>;

@@ -1,0 +1,101 @@
+[
+ {
+  "id": "basic-shapes",
+  "name": "Basic shapes",
+  "description": "Basic shapes for simple drawings.",
+  "author": "Pablo Gil Fern\u00e1ndez",
+  "authorUrl": "https://github.com/pgilfernandez",
+  "file": "basic-shapes.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#4vcqDwlkYkX"
+ },
+ {
+  "id": "post-it",
+  "name": "Sticky Notes",
+  "description": "Post its in every color for your design thinking sessions.",
+  "author": "ferminrp",
+  "authorUrl": "https://github.com/ferminrp",
+  "file": "post-it.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#1GackrBWvTI"
+ },
+ {
+  "id": "simple-sticky-notes",
+  "name": "Simple Sticky Notes",
+  "description": "Simplistic sticky notes based on Rectangles and inner texts. The benefit is that the text is not secondary layer, so the Rectangle scales by the text",
+  "author": "kleinpetr",
+  "authorUrl": "https://github.com/kleinpetr",
+  "file": "simple-sticky-notes.excalidrawlib",
+  "source": ""
+ },
+ {
+  "id": "flow-chart-symbols",
+  "name": "Flow Chart Symbols",
+  "description": "Common symbols used in flow chart, including: Start / End, Process, Decision, Document, Multiple Document, Manaual Input, \r\nPredefined Process, Input / Output, And, Or, Database, Preparation / Initialization, \r\nDelay, Connector, Off-page Connector",
+  "author": "Fin",
+  "authorUrl": "https://www.facebook.com/thingsaboutwebdev/",
+  "file": "flow-chart-symbols.excalidrawlib",
+  "source": ""
+ },
+ {
+  "id": "decision-flow-control",
+  "name": "Decision flow control",
+  "description": "Yes/no condition boxes for diagramming.",
+  "author": "James Wiens",
+  "authorUrl": "https://github.com/aretecode",
+  "file": "decision-flow-control.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#5EQHJmvPfDg"
+ },
+ {
+  "id": "basic-ux-wireframing-elements",
+  "name": "Basic UX/wireframing elements",
+  "description": "This library contains different variants of basic UX/wireframing elements such as buttons, text boxes, text areas, checkboxes, drop-down menus, image placeholders, etc. ",
+  "author": "gabi.macakova",
+  "authorUrl": "http://www.macakova.com",
+  "file": "basic-ux-wireframing-elements.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#4a2SdXxZddP"
+ },
+ {
+  "id": "stick-figures",
+  "name": "Stick Figures",
+  "description": "Collection of stick figures.",
+  "author": "Youri Tjang",
+  "authorUrl": "https://github.com/youritjang",
+  "file": "stick-figures.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#832Zp5zaukx"
+ },
+ {
+  "id": "stick-people",
+  "name": "Stick people",
+  "description": "Simple Stick people. You can change postures by deep-select  and changing the arms (elbows/hands) and by moving slightly the eyes and mouth",
+  "author": "David Hurt",
+  "authorUrl": "https://www.linkedin.com/in/davidhurtadotoran/",
+  "file": "stick-people.excalidrawlib",
+  "source": ""
+ },
+ {
+  "id": "emojis",
+  "name": "Emojis",
+  "description": "A collection of emojis.",
+  "author": "Anumitha Apollo",
+  "authorUrl": "https://anumitha.com",
+  "file": "emojis.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#73VWdHcGaI2"
+ },
+ {
+  "id": "some-handdrawn-signs",
+  "name": "some-handdrawn-signs",
+  "description": "Some useful handdrawn signs, ugly and imperfect as they should be.",
+  "author": "Marc",
+  "authorUrl": "https://github.com/kwirke",
+  "file": "some-handdrawn-signs.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#fPC31YYF7J"
+ },
+ {
+  "id": "gantt",
+  "name": "Gantt Diagram",
+  "description": "A Gantt diagram template you can use to plan your projects.",
+  "author": "ferminrp",
+  "authorUrl": "https://github.com/ferminrp",
+  "file": "gantt.excalidrawlib",
+  "source": "https://libraries.excalidraw.com/?target=_excalidraw&theme=light#huBRwwYEBo"
+ }
+]

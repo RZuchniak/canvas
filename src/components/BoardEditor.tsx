@@ -1,19 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Excalidraw,
   CaptureUpdateAction,
   convertToExcalidrawElements,
   exportToBlob,
   exportToSvg,
+  restoreElements,
+  FONT_FAMILY,
 } from "@excalidraw/excalidraw";
 import type {
   AppState,
   ExcalidrawImperativeAPI,
+  LibraryItems,
 } from "@excalidraw/excalidraw/types";
+
+const LIBRARY_KEY = "canvas.library.v1";
 import "@excalidraw/excalidraw/index.css";
 import {
+  Archive,
   ArrowLeft,
   Check,
+  CloudOff,
+  Copy,
+  Link2,
+  Lock,
+  FileImage,
+  ImageDown,
+  LoaderCircle,
   ChevronDown,
   Clock3,
   Download,
@@ -24,7 +45,9 @@ import {
   LayoutTemplate,
   List,
   MessageSquare,
+  MessageSquarePlus,
   Play,
+  Shapes,
   Printer,
   Redo2,
   Search,
@@ -44,6 +67,11 @@ import type {
 } from "../domain";
 import { Modal, initial } from "../App";
 import { BoardPanels } from "./BoardPanels";
+import { CommentLayer, CommentList, type CommentDraft } from "./Comments";
+import { LibraryPanel, insertLibraryItem } from "./LibraryPanel";
+import { BoardSearch } from "./BoardSearch";
+import { ObjectTree } from "./ObjectTree";
+import { useLinger } from "./Popover";
 import { FramePrint } from "./FramePrint";
 import { CommandRecovery } from "./CommandRecovery";
 import { loadBoardAssets, preserveScene, recoveryKey } from "../store";
@@ -70,6 +98,15 @@ import {
 } from "../editor-fingerprint";
 import { remainingSeconds, serverTime } from "../clock";
 import { installEditorControls } from "../editor-controls";
+import { initialAppState, sticky } from "../canvas-style";
+import { collaboratorColor } from "../collab-colors";
+
+// Preview builds only: a pretend teammate to try presence with. The check is
+// a build-time constant, so other builds leave this module out entirely.
+const DebugPeer =
+  import.meta.env.MODE === "mock"
+    ? lazy(() => import("../mock/DebugPeer"))
+    : null;
 const fingerprint = editorSceneFingerprint;
 
 type Props = {
@@ -81,12 +118,47 @@ type Props = {
 export function BoardEditor({ board, state, actions, onSettings }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [panel, setPanel] = useState("");
+  const [savedTemplate, setSavedTemplate] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!savedTemplate) return;
+    const t = setTimeout(() => setSavedTemplate(null), 7000);
+    return () => clearTimeout(t);
+  }, [savedTemplate]);
+  // The panel that is drawn: it stays while a closing panel slides away.
+  const [panelView, setPanelView] = useState("");
+  const [openThread, setOpenThread] = useState("");
+  const [composing, setComposing] = useState<CommentDraft | null>(null);
+  const [placing, setPlacing] = useState(false);
+  // Shapes the person saved with "Add to library", kept in this browser.
+  const [personalLibrary, setPersonalLibrary] = useState<LibraryItems>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(LIBRARY_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  });
+  // "Add to library" opens Excalidraw's own sidebar; show ours instead.
+  useEffect(() => {
+    if (!api) return;
+    return api.onChange((_, app) => {
+      if (app.openSidebar) {
+        api.updateScene({ appState: { openSidebar: null } });
+        setPanel("library");
+      }
+    });
+  }, [api]);
+  useEffect(() => {
+    if (panel) setPanelView(panel);
+  }, [panel]);
   const [share, setShare] = useState(false);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState<"" | "export" | "more">("");
+  const [menuShown, menuLeaving] = useLinger(more, "");
   const [printing, setPrinting] = useState(false);
   const [name, setName] = useState(board.title);
   const [selected, setSelected] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
   const [clockTick, setClockTick] = useState(0);
   const now = serverTime(state.serverClock);
   const [error, setError] = useState("");
@@ -169,10 +241,120 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
         imageRef.current?.click(),
       );
   }, [api, editable]);
+  // Text on a freshly opened board could look soft and sometimes cut off
+  // until each one was edited. Text sizes are measured once, when the text
+  // is made; boards made before the board fonts had loaded (the starter
+  // boards are) carry sizes measured with a fallback font. Excalidraw does
+  // redraw text when its fonts arrive, but only if it hasn't seen that font
+  // load before on this page, and it never measures again, so a narrower
+  // fallback size clips the real text. Each text's bitmap is also kept until
+  // the text itself changes.
+  //
+  // So once the fonts this board uses have actually loaded, measure every
+  // text again and hand the editor fresh copies, which also replaces every
+  // cached bitmap. This only changes the editor's copy; it is not saved as an
+  // edit. A zoom nudge afterwards redraws everything else at full sharpness.
+  useEffect(() => {
+    if (!api || !state.boardLoaded) return;
+    let cancelled = false;
+    const repaint = () => {
+      if (cancelled) return;
+      api.refresh();
+      const value = api.getAppState().zoom.value;
+      api.updateScene({
+        appState: { zoom: { value: (value * 1.0001) as never } },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      requestAnimationFrame(() => {
+        if (cancelled) return;
+        api.updateScene({
+          appState: { zoom: { value: value as never } },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      });
+    };
+    const names = new Map<number, string>(
+      Object.entries(FONT_FAMILY).map(([name, id]) => [id as number, name]),
+    );
+    const refit = async () => {
+      const scene = api.getSceneElementsIncludingDeleted();
+      const texts = scene.filter((e) => e.type === "text" && !e.isDeleted);
+      if (!texts.length) return repaint();
+      const families = new Map<number, string>();
+      for (const t of texts) {
+        const id = (t as { fontFamily: number }).fontFamily;
+        const sample = (families.get(id) ?? "") + (t as { text: string }).text;
+        families.set(id, sample.slice(0, 600));
+      }
+      await Promise.all(
+        [...families].map(([id, sample]) => {
+          const name = names.get(id);
+          return name
+            ? document.fonts
+                ?.load(`20px "${name}"`, sample || "a")
+                .catch(() => [])
+            : null;
+        }),
+      );
+      if (cancelled) return;
+      const app = api.getAppState();
+      if (app.editingTextElement || app.newElement || dirty.current)
+        return repaint();
+      const now = api.getSceneElementsIncludingDeleted();
+      const measured = new Map(
+        restoreElements(now as never, null, {
+          refreshDimensions: true,
+          repairBindings: true,
+        }).map((e) => [e.id, e]),
+      );
+      const next = now.map((e) => {
+        if (e.type !== "text") return e;
+        const m = measured.get(e.id) as typeof e | undefined;
+        if (!m) return { ...e };
+        return {
+          ...e,
+          x: m.x,
+          y: m.y,
+          width: m.width,
+          height: m.height,
+          text: m.text,
+        };
+      });
+      api.updateScene({
+        elements: next as never,
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      // Keep the editor's own copy in step, so this isn't taken for an edit.
+      const settled =
+        api.getSceneElementsIncludingDeleted() as unknown as SceneElement[];
+      signature.current = fingerprint(settled);
+      current.current = settled;
+      repaint();
+    };
+    const run = () => void refit();
+    const timers = [
+      setTimeout(run, 60),
+      setTimeout(run, 700),
+      setTimeout(run, 2000),
+    ];
+    void document.fonts?.ready.then(run);
+    document.fonts?.addEventListener?.("loadingdone", run);
+    const density = window.matchMedia?.(
+      `(resolution: ${window.devicePixelRatio}dppx)`,
+    );
+    density?.addEventListener?.("change", repaint);
+    return () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+      document.fonts?.removeEventListener?.("loadingdone", run);
+      density?.removeEventListener?.("change", repaint);
+    };
+  }, [api, state.boardLoaded, remote]);
   const current = useRef<readonly SceneElement[]>(remote);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const managerRef = useRef<EditLeaseManager | null>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const getLeaseManager = () => {
     if (!managerRef.current) {
       const sessionId = crypto.randomUUID();
@@ -394,8 +576,14 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   useEffect(() => {
     if (!api) return;
     const heartbeat = () => {
+      // Keep the cursor where the pointer last was; before the first move,
+      // use the middle of the view rather than its top-left corner.
       const a = api.getAppState();
-      actions.updatePresence(board.id, -a.scrollX, -a.scrollY, selected);
+      const at = lastPointer.current ?? {
+        x: -a.scrollX + a.width / 2 / a.zoom.value,
+        y: -a.scrollY + a.height / 2 / a.zoom.value,
+      };
+      actions.updatePresence(board.id, at.x, at.y, selected);
     };
     heartbeat();
     const interval = setInterval(heartbeat, 10_000);
@@ -411,6 +599,100 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   const comments = state.comments.filter(
     (c) => c.boardId === board.id && !c.resolved,
   );
+  // Resolved threads still open the panel (under All); with none at all the
+  // comments button is disabled and an open panel closes itself.
+  const commentTotal = state.comments.filter(
+    (c) => c.boardId === board.id,
+  ).length;
+  useEffect(() => {
+    if (commentTotal === 0 && panel === "comments") setPanel("");
+  }, [commentTotal, panel]);
+
+  // One way in for every comment entry point (the toolbar button, the C key
+  // and the right-click menu): comment on the selected shape when there is
+  // one, at a given point when there is one, and otherwise let the next click
+  // on the board place it.
+  const canAddComment = board.role !== "viewer" && !!api;
+  const startComment = useCallback(
+    (at?: { x: number; y: number }) => {
+      if (!api || board.role === "viewer") return;
+      setOpenThread("");
+      setPlacing(false);
+      const scene = api.getSceneElements();
+      const ids = Object.keys(api.getAppState().selectedElementIds ?? {});
+      let target = ids.length ? scene.find((e) => e.id === ids[0]) : undefined;
+      if (target && "containerId" in target && target.containerId) {
+        const owner = target.containerId;
+        target = scene.find((e) => e.id === owner) || target;
+      }
+      if (target)
+        setComposing({
+          elementId: target.id,
+          x: target.x + target.width,
+          y: target.y,
+        });
+      else if (at) setComposing({ elementId: "", x: at.x, y: at.y });
+      else setPlacing(true);
+    },
+    [api, board.role],
+  );
+  useEffect(() => {
+    if (!canAddComment) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "c") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) ||
+          el.isContentEditable)
+      )
+        return;
+      if (!el?.closest?.(".canvas-area") && el !== document.body) return;
+      e.preventDefault();
+      startComment();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [canAddComment, startComment]);
+  // Excalidraw has no way to add items to its right-click menu, so the
+  // "Add comment" row is added to the menu when it opens. The menu is
+  // rebuilt from scratch each time it opens, so the row never lingers.
+  useEffect(() => {
+    const root = canvasRef.current;
+    if (!root || !api || !canAddComment) return;
+    const inject = () => {
+      const menu = root.querySelector<HTMLUListElement>("ul.context-menu");
+      if (!menu || menu.querySelector('[data-testid="addComment"]')) return;
+      const at = lastPointer.current ? { ...lastPointer.current } : undefined;
+      const onShape =
+        Object.keys(api.getAppState().selectedElementIds ?? {}).length > 0;
+      const li = document.createElement("li");
+      li.dataset.testid = "addComment";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "context-menu-item";
+      const label = document.createElement("div");
+      label.className = "context-menu-item__label";
+      label.textContent = onShape ? "Add comment" : "Add comment here";
+      const kbd = document.createElement("kbd");
+      kbd.className = "context-menu-item__shortcut";
+      kbd.textContent = "C";
+      button.append(label, kbd);
+      li.append(button);
+      li.addEventListener("click", () => {
+        api.updateScene({ appState: { contextMenu: null } as never });
+        startComment(at);
+      });
+      const rule = document.createElement("hr");
+      rule.className = "context-menu-item-separator";
+      menu.prepend(rule);
+      menu.prepend(li);
+    };
+    const watch = new MutationObserver(inject);
+    watch.observe(root, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [api, canAddComment, startComment]);
   useEffect(() => {
     if (!api) return;
     const collaborators = new Map(
@@ -422,7 +704,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           selectedElementIds: Object.fromEntries(
             p.selectedIds.map((id) => [id, true]),
           ),
-          color: { background: "#dbe7ff", stroke: "#4263eb" },
+          color: collaboratorColor(p.identity),
           avatarUrl: undefined,
         },
       ]),
@@ -516,26 +798,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
       y = -a.scrollY + 200 / a.zoom.value;
     const items = convertToExcalidrawElements(
       kind === "sticky"
-        ? [
-            {
-              type: "rectangle",
-              x,
-              y,
-              width: 220,
-              height: 180,
-              backgroundColor: "#fff0a6",
-              fillStyle: "solid",
-              strokeColor: "#d9bf60",
-              roughness: 0,
-              roundness: { type: 3 },
-              label: {
-                text: "Your idea here",
-                fontSize: 22,
-                fontFamily: 2,
-                strokeColor: "#403a22",
-              },
-            },
-          ]
+        ? [sticky(x, y, "Your idea here")]
         : [
             {
               type: "frame",
@@ -635,19 +898,10 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           `${board.title}.svg`,
         );
       }
-      setMore(false);
+      setMore("");
     });
-  const frames =
-    api?.getSceneElements().filter((e) => e.type === "frame") || [];
-  const objectList =
-    api?.getSceneElements().filter(
-      (e) =>
-        !e.isDeleted &&
-        (!search ||
-          String("text" in e ? e.text : "name" in e ? e.name : e.type)
-            .toLowerCase()
-            .includes(search.toLowerCase())),
-    ) || [];
+  const sceneElements = api?.getSceneElements() || [];
+  const frames = sceneElements.filter((e) => e.type === "frame");
   const remain = remainingSeconds(
     workshop?.timerEndsAt || 0,
     state.serverClock,
@@ -678,8 +932,92 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     remoteSignature.current = fingerprint(remote);
     current.current = normalized;
   };
+  const saveKind: SaveKind = importing
+    ? "busy"
+    : !state.boardLoaded
+      ? "busy"
+      : state.status !== "online"
+        ? "offline"
+        : state.pendingCount || dirty.current
+          ? "saving"
+          : unsaved
+            ? "unsaved"
+            : "saved";
+  const saveLabel = importing
+    ? "Importing…"
+    : !state.boardLoaded
+      ? "Loading board…"
+      : state.status !== "online"
+        ? state.status === "connecting"
+          ? "Reconnecting…"
+          : "Offline"
+        : saveKind === "saving"
+          ? "Saving…"
+          : saveKind === "unsaved"
+            ? "Unsaved changes"
+            : "Saved";
+  const saveDetail =
+    saveKind === "offline"
+      ? "Changes are kept on this device and sent when you reconnect"
+      : saveKind === "saving"
+        ? state.pendingCount
+          ? `Sending ${state.pendingCount} change${state.pendingCount === 1 ? "" : "s"} to the server`
+          : "Sending your latest edits"
+        : saveKind === "unsaved"
+          ? "Your edits will save in a moment"
+          : saveKind === "saved"
+            ? "Everything is synced to the server"
+            : "";
+  useEffect(() => {
+    if (!more) return;
+    const close = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.(".editor-header .relative")) return;
+      setMore("");
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setMore("");
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, [more]);
+  const [splash, setSplash] = useState<"on" | "leaving" | "off">("on");
+  const splashStart = useRef(Date.now());
+  useEffect(() => {
+    if (splash !== "on" || !state.boardLoaded) return;
+    const wait = Math.max(0, 650 - (Date.now() - splashStart.current));
+    const t = setTimeout(() => setSplash("leaving"), wait);
+    return () => clearTimeout(t);
+  }, [splash, state.boardLoaded]);
+  useEffect(() => {
+    if (splash !== "leaving") return;
+    const t = setTimeout(() => setSplash("off"), 420);
+    return () => clearTimeout(t);
+  }, [splash]);
   return (
-    <div className="editor-shell">
+    <div className={`editor-shell ${splash === "off" ? "" : "is-opening"}`}>
+      {splash !== "off" && (
+        <div
+          className={`board-splash ${splash === "leaving" ? "is-leaving" : ""}`}
+          role="status"
+          aria-label={`Opening ${board.title}`}
+        >
+          <div className="board-splash-card">
+            <span className="brand-mark board-splash-mark">
+              <i />
+              <i />
+              <i />
+            </span>
+            <strong>{board.title}</strong>
+            <span className="board-splash-hint">Opening board…</span>
+            <span className="board-splash-bar">
+              <i />
+            </span>
+          </div>
+        </div>
+      )}
       <header className="editor-header">
         <button
           className="icon-button"
@@ -694,44 +1032,60 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           <i />
         </span>
         <span className="editor-divider" />
-        <input
-          className="board-title-input"
-          aria-label="Board title"
-          disabled={!editable}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => {
-            if (name.trim() && name !== board.title)
-              run(() =>
-                actions.updateBoard(board.id, name.trim(), board.folder),
-              );
-            else setName(board.title);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
+        <div className="board-title-group" data-value={name || "Untitled"}>
+          <input
+            className="board-title-input"
+            aria-label="Board title"
+            disabled={!editable}
+            value={name}
+            size={1}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => {
+              if (name.trim() && name !== board.title)
+                run(() =>
+                  actions.updateBoard(board.id, name.trim(), board.folder),
+                );
+              else setName(board.title);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+          />
+        </div>
         <button
-          className={`icon-button ${board.favorite ? "is-favorite" : ""}`}
-          aria-label="Toggle favorite"
+          className={`icon-button title-star ${board.favorite ? "is-favorite" : ""}`}
+          aria-label={board.favorite ? "Unstar board" : "Star board"}
+          aria-pressed={board.favorite}
+          data-tip={board.favorite ? "Starred" : "Star"}
           onClick={() => actions.toggleFavorite(board.id)}
         >
           <Star size={17} fill={board.favorite ? "currentColor" : "none"} />
         </button>
-        <span className="save-state">
-          <i className={`status-dot ${state.status}`} />
-          {importing
-            ? "Importing…"
-            : !state.boardLoaded
-              ? "Loading board…"
-              : state.status !== "online"
-                ? state.status
-                : state.pendingCount || dirty.current
-                  ? "Saving…"
-                  : unsaved
-                    ? "Unsaved changes"
-                    : "All changes saved"}
-        </span>
+        <SaveStatus
+          kind={saveKind}
+          label={saveLabel}
+          detail={saveDetail}
+          key={saveKind}
+        />
+        <BoardSearch
+          elements={sceneElements}
+          personal={personalLibrary}
+          editable={editable}
+          onInsert={(item) => api && insertLibraryItem(api, item)}
+          onFocusElement={(el) => {
+            if (!api) return;
+            const target = api.getSceneElements().find((x) => x.id === el.id);
+            if (!target) return;
+            const frame = target.type === "frame";
+            api.scrollToContent(target, {
+              fitToViewport: frame,
+              animate: true,
+            });
+            api.updateScene({
+              appState: { selectedElementIds: { [target.id]: true } } as never,
+            });
+          }}
+        />
         <div className="editor-header-right">
           <div className="presence-stack">
             <button
@@ -741,87 +1095,141 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
             >
               {initial(state.displayName)}
             </button>
-            {presence.slice(0, 3).map((p) => (
-              <span className="avatar" key={p.identity} title={p.name}>
+            {presence.slice(0, presence.length > 3 ? 2 : 3).map((p) => (
+              <span
+                className="avatar"
+                key={p.identity}
+                title={p.name}
+                style={{
+                  background: collaboratorColor(p.identity).stroke,
+                  color: "#fff",
+                }}
+              >
                 {initial(p.name)}
               </span>
             ))}
             {presence.length > 3 && (
-              <span className="avatar">+{presence.length - 3}</span>
+              <span
+                className="avatar more"
+                title={presence
+                  .slice(2)
+                  .map((p) => p.name)
+                  .join(", ")}
+              >
+                +{presence.length - 2}
+              </span>
             )}
           </div>
-          <button
-            aria-label="Workshop"
-            className={
-              panel === "workshop" ? "button soft active" : "button soft"
-            }
-            onClick={() => setPanel(panel === "workshop" ? "" : "workshop")}
-          >
-            <Users size={17} />
-            Workshop
-          </button>
+          <div className="toolbar-group">
+            <button
+              aria-label="Workshop"
+              className={`bar-button ${panel === "workshop" ? "active" : ""}`}
+              onClick={() => setPanel(panel === "workshop" ? "" : "workshop")}
+            >
+              <Users size={16} />
+              <span>Workshop</span>
+            </button>
+            <div className="relative">
+              <button
+                className={`bar-button ${more === "export" ? "active" : ""}`}
+                aria-label="Export"
+                aria-haspopup="menu"
+                aria-expanded={more === "export"}
+                onClick={() => setMore(more === "export" ? "" : "export")}
+              >
+                <Download size={16} />
+                <span>Export</span>
+                <ChevronDown size={14} className="bar-caret" />
+              </button>
+              {menuShown === "export" && (
+                <div
+                  className={`dropdown editor-menu ${menuLeaving ? "is-leaving" : ""}`}
+                  role="menu"
+                >
+                  <span className="menu-label">Download as</span>
+                  <button onClick={() => exportImage("png")}>
+                    <ImageDown size={16} />
+                    <span className="menu-text">
+                      PNG image
+                      <small>Everything on the board, as a picture</small>
+                    </span>
+                  </button>
+                  <button onClick={() => exportImage("svg")}>
+                    <FileImage size={16} />
+                    <span className="menu-text">
+                      SVG vector
+                      <small>Sharp at any size, for docs and slides</small>
+                    </span>
+                  </button>
+                  <button
+                    disabled={!frames.length}
+                    onClick={() => {
+                      setMore("");
+                      setPrinting(true);
+                    }}
+                  >
+                    <Printer size={16} />
+                    <span className="menu-text">
+                      PDF or print
+                      <small>
+                        {frames.length
+                          ? `One page per frame (${frames.length})`
+                          : "Add a frame first, one page per frame"}
+                      </small>
+                    </span>
+                  </button>
+                  <span className="menu-separator" />
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        await actions.exportBoard(board.id);
+                        setMore("");
+                      })
+                    }
+                  >
+                    <Archive size={16} />
+                    <span className="menu-text">
+                      Canvas archive (.canvas)
+                      <small>Full copy you can import again later</small>
+                    </span>
+                  </button>
+                  {editable && (
+                    <>
+                      <span className="menu-separator" />
+                      <span className="menu-label">Reuse</span>
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            const name = `${board.title || "Untitled"} template`;
+                            const id = await actions.duplicateBoard(board.id);
+                            await actions.updateBoard(id, name, "Templates");
+                            setMore("");
+                            setSavedTemplate({ id, name });
+                          })
+                        }
+                      >
+                        <LayoutTemplate size={16} />
+                        <span className="menu-text">
+                          Save as template
+                          <small>
+                            Adds a copy to this workspace’s templates
+                          </small>
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
           <button
             aria-label="Share"
-            className="button primary"
+            className="button primary share-button"
             onClick={() => setShare(true)}
           >
             <Share2 size={16} />
             Share
           </button>
-          <div className="relative">
-            <button
-              className="icon-button"
-              aria-label="Board menu"
-              aria-expanded={more}
-              onClick={() => setMore(!more)}
-            >
-              <ChevronDown size={18} />
-            </button>
-            {more && (
-              <div className="dropdown editor-menu">
-                <button onClick={() => exportImage("png")}>
-                  <Download size={16} />
-                  Export PNG
-                </button>
-                <button onClick={() => exportImage("svg")}>
-                  <Download size={16} />
-                  Export SVG
-                </button>
-                <button
-                  disabled={!frames.length}
-                  onClick={() => {
-                    setMore(false);
-                    setPrinting(true);
-                  }}
-                >
-                  <Printer size={16} />
-                  Print frames / PDF
-                </button>
-                <button
-                  onClick={() => run(() => actions.exportBoard(board.id))}
-                >
-                  <Download size={16} />
-                  Portable archive
-                </button>
-                <button
-                  onClick={() =>
-                    run(async () => {
-                      const id = await actions.duplicateBoard(board.id);
-                      await actions.updateBoard(
-                        id,
-                        `${board.title} template`,
-                        "Templates",
-                      );
-                      setMore(false);
-                    })
-                  }
-                >
-                  <LayoutTemplate size={16} />
-                  Save as workspace template
-                </button>
-              </div>
-            )}
-          </div>
         </div>
       </header>
       {printing && api && (
@@ -879,21 +1287,26 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
             excalidrawAPI={setApi}
             initialData={{
               elements: initialElements.current as never,
-              appState: {
-                viewBackgroundColor: "#faf9f6",
-                currentItemFontFamily: 2,
-                currentItemRoughness: 0,
-                currentItemStrokeColor: "#263244",
-              },
+              appState: initialAppState,
               scrollToContent: true,
+              libraryItems: personalLibrary,
+            }}
+            onLibraryChange={(items) => {
+              setPersonalLibrary(items);
+              try {
+                localStorage.setItem(LIBRARY_KEY, JSON.stringify(items));
+              } catch {
+                /* storage full: the shapes stay for this visit */
+              }
             }}
             onChange={change as never}
             viewModeEnabled={!editable}
             isCollaborating={presence.length > 0}
             name={board.title}
-            onPointerUpdate={({ pointer }) =>
-              actions.updatePresence(board.id, pointer.x, pointer.y, selected)
-            }
+            onPointerUpdate={({ pointer }) => {
+              lastPointer.current = { x: pointer.x, y: pointer.y };
+              actions.updatePresence(board.id, pointer.x, pointer.y, selected);
+            }}
             onPaste={(data) => {
               if (
                 (data.files && Object.keys(data.files).length) ||
@@ -917,6 +1330,16 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
               },
             }}
           />
+          {DebugPeer && api && (
+            <Suspense fallback={null}>
+              <DebugPeer
+                api={api}
+                boardId={board.id}
+                editable={editable}
+                selfName={state.displayName || "You"}
+              />
+            </Suspense>
+          )}
           <div className="canvas-extra-tools">
             <button
               className="icon-button"
@@ -935,6 +1358,19 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
               onClick={() => add("frame")}
             >
               <Frame size={20} />
+            </button>
+            <button
+              className={`icon-button ${placing || composing ? "active" : ""}`}
+              disabled={board.role === "viewer" || !api}
+              title="Comment — C"
+              aria-keyshortcuts="C"
+              aria-label="Add comment"
+              onClick={() => {
+                if (placing) return setPlacing(false);
+                startComment();
+              }}
+            >
+              <MessageSquarePlus size={20} />
             </button>
             <button
               className="icon-button"
@@ -1020,14 +1456,18 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
             >
               <Clock3 size={17} />
               <span className="timer-digits">
-                {remain === null
-                  ? "Syncing…"
-                  : `${Math.floor(remain / 60)
+                {remain === null ? (
+                  "Syncing…"
+                ) : (
+                  <FlipDigits
+                    text={`${Math.floor(remain / 60)
                       .toString()
                       .padStart(
                         2,
                         "0",
                       )}:${(remain % 60).toString().padStart(2, "0")}`}
+                  />
+                )}
               </span>
               <span>
                 {remain === null
@@ -1039,217 +1479,244 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
             </div>
           )}
           <div className="board-side-tools">
-            <button
-              className={
-                panel === "comments" ? "icon-button active" : "icon-button"
-              }
-              aria-label={`Comments (${comments.length} open)`}
-              onClick={() => setPanel(panel === "comments" ? "" : "comments")}
-            >
-              <MessageSquare size={20} />
-              {comments.length > 0 && <sup>{comments.length}</sup>}
-            </button>
-            <button
-              className={
-                panel === "objects" ? "icon-button active" : "icon-button"
-              }
-              aria-label="Objects and frames"
-              onClick={() => setPanel(panel === "objects" ? "" : "objects")}
-            >
-              <List size={20} />
-            </button>
-            <button
-              className={
-                panel === "history" ? "icon-button active" : "icon-button"
-              }
-              aria-label="History and checkpoints"
-              onClick={() => setPanel(panel === "history" ? "" : "history")}
-            >
-              <History size={20} />
-            </button>
+            {(
+              [
+                ["comments", "Comments", MessageSquare],
+                ["library", "Library", Shapes],
+                ["objects", "Frames and objects", List],
+                ["history", "History", History],
+              ] as const
+            ).map(([kind, label, Icon]) => {
+              const off = kind === "comments" && commentTotal === 0;
+              return (
+                <button
+                  key={kind}
+                  className={
+                    panel === kind ? "icon-button active" : "icon-button"
+                  }
+                  aria-label={
+                    off
+                      ? "Comments (none on this board yet)"
+                      : kind === "comments"
+                        ? `Comments (${comments.length} open)`
+                        : label
+                  }
+                  title={
+                    off
+                      ? "No comments on this board yet. Press C, or right-click and choose Add comment."
+                      : label
+                  }
+                  aria-pressed={panel === kind}
+                  aria-disabled={off || undefined}
+                  onClick={() => {
+                    if (off) return;
+                    setPanel(panel === kind ? "" : kind);
+                  }}
+                >
+                  <Icon size={19} />
+                  {kind === "comments" && comments.length > 0 && (
+                    <sup>{comments.length}</sup>
+                  )}
+                </button>
+              );
+            })}
           </div>
+          <CommentLayer
+            api={api}
+            board={board}
+            state={state}
+            actions={actions}
+            run={run}
+            canComment={board.role !== "viewer"}
+            open={openThread}
+            onOpen={setOpenThread}
+            placing={placing}
+            onPlacing={setPlacing}
+            composing={composing}
+            onCompose={setComposing}
+          />
         </div>
-        {panel && (
-          <aside className="editor-panel">
-            <header>
-              <h2>
-                {panel === "objects"
-                  ? "Find your way"
-                  : panel === "comments"
-                    ? "Conversation"
-                    : panel === "history"
-                      ? "Board history"
-                      : "Workshop space"}
-              </h2>
-              <button
-                className="icon-button"
-                aria-label="Close side panel"
-                onClick={() => setPanel("")}
-              >
-                <X size={19} />
-              </button>
-            </header>
-            {panel === "objects" ? (
-              <div className="panel-content">
-                <label className="search-box">
-                  <Search size={16} />
-                  <input
-                    placeholder="Find text or shapes…"
-                    aria-label="Search board objects"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+        <aside
+          className={`editor-panel ${panel ? "is-open" : ""}`}
+          aria-hidden={!panel}
+          onTransitionEnd={(e) => {
+            if (e.target === e.currentTarget && !panel) setPanelView("");
+          }}
+        >
+          {panelView && (
+            <div className="editor-panel-inner" key={panelView}>
+              <header>
+                <h2>
+                  {panelView === "objects"
+                    ? "Frames and objects"
+                    : panelView === "comments"
+                      ? "Comments"
+                      : panelView === "history"
+                        ? "History"
+                        : panelView === "library"
+                          ? "Library"
+                          : "Workshop"}
+                </h2>
+                <button
+                  className="icon-button"
+                  aria-label="Close panel"
+                  onClick={() => setPanel("")}
+                >
+                  <X size={18} />
+                </button>
+              </header>
+              {panelView === "objects" ? (
+                <div className="panel-content">
+                  <ObjectTree
+                    elements={sceneElements}
+                    selected={selected}
+                    editable={editable}
+                    onPresent={(f) =>
+                      run(() => actions.presentFrame(board.id, f.id))
+                    }
+                    onPick={({ ids, group, frame }) => {
+                      if (!api) return;
+                      const targets = api
+                        .getSceneElements()
+                        .filter((x) => ids.includes(x.id));
+                      if (!targets.length) return;
+                      api.scrollToContent(targets, {
+                        fitToViewport: !!frame,
+                        animate: true,
+                      });
+                      api.updateScene({
+                        appState: {
+                          selectedElementIds: Object.fromEntries(
+                            ids.map((id) => [id, true]),
+                          ),
+                          selectedGroupIds: group ? { [group]: true } : {},
+                        } as never,
+                      });
+                    }}
+                    extra={(el) => {
+                      const e = el as (typeof sceneElements)[number];
+                      return (
+                        <>
+                          {editable && e.type === "text" && (
+                            <button
+                              className="text-button"
+                              aria-label={`Edit text: ${String(e.text).slice(0, 100)}`}
+                              disabled={
+                                state.editLeases.some(
+                                  (lease) =>
+                                    lease.elementId === e.id &&
+                                    lease.expiresAt > (now || 0) &&
+                                    lease.sessionId !==
+                                      managerRef.current?.sessionId &&
+                                    leaseConflict(lease.groups, TEXT),
+                                ) ||
+                                dirty.current ||
+                                !!savingScenes ||
+                                !!state.pendingCount
+                              }
+                              onClick={() =>
+                                run(async () => {
+                                  dialogTextId.current = e.id;
+                                  try {
+                                    await getLeaseManager().setActive(
+                                      activeIds({ editingTextElement: e }),
+                                    );
+                                    const latest = api
+                                      ?.getSceneElements()
+                                      .find((element) => element.id === e.id);
+                                    if (!latest || latest.type !== "text")
+                                      throw new Error(
+                                        "This text is no longer available.",
+                                      );
+                                    const draft = readTextDraft(
+                                      localStorage,
+                                      origin.current,
+                                      board.id,
+                                      e.id,
+                                    );
+                                    setTextDialog({
+                                      id: e.id,
+                                      value: draft?.value ?? latest.text,
+                                      baseline: baseline.current.map(
+                                        (record) =>
+                                          draft && record.id === e.id
+                                            ? draft.baseline
+                                            : record,
+                                      ),
+                                      recovered: !!draft,
+                                    });
+                                  } catch (failure) {
+                                    dialogTextId.current = null;
+                                    await getLeaseManager()
+                                      .setActive([])
+                                      .catch(() => {});
+                                    throw failure;
+                                  }
+                                })
+                              }
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {state.editLeases
+                            .filter(
+                              (lease) =>
+                                lease.elementId === e.id &&
+                                lease.expiresAt > (now || 0),
+                            )
+                            .map((lease) => (
+                              <small
+                                className="editing-badge"
+                                key={`${lease.elementId}:${lease.sessionId}:${lease.groups}`}
+                              >
+                                {lease.name}
+                                {lease.identity === state.identity &&
+                                lease.sessionId !==
+                                  managerRef.current?.sessionId
+                                  ? " (another tab)"
+                                  : ""}{" "}
+                                is editing
+                              </small>
+                            ))}
+                        </>
+                      );
+                    }}
                   />
-                </label>
-                <h3>
-                  Frames <span className="count">{frames.length}</span>
-                </h3>
-                {frames.map((f, i) => (
-                  <div className="frame-row" key={f.id}>
-                    <button
-                      onClick={() =>
-                        api?.scrollToContent(f, {
-                          fitToViewport: true,
-                          animate: true,
-                        })
-                      }
-                    >
-                      <Frame size={17} />
-                      {f.name || `Frame ${i + 1}`}
-                    </button>
-                    {editable && (
-                      <button
-                        className="icon-button"
-                        title="Present frame to everyone"
-                        aria-label={`Present ${f.name || "frame"}`}
-                        onClick={() =>
-                          run(() => actions.presentFrame(board.id, f.id))
-                        }
-                      >
-                        <Play size={15} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {!frames.length && (
-                  <p className="muted">
-                    Add frames to organize ideas and present them to the team.
-                  </p>
-                )}
-                <h3>
-                  Objects <span className="count">{objectList.length}</span>
-                </h3>
-                {objectList.map((e) => (
-                  <div className="object-row" key={e.id}>
-                    <button
-                      onClick={() => {
-                        api?.scrollToContent(e, { animate: true });
-                        api?.updateScene({
-                          appState: { selectedElementIds: { [e.id]: true } },
-                        });
-                      }}
-                    >
-                      <span className="object-type">{e.type}</span>
-                      <span>
-                        {String(
-                          "text" in e ? e.text : "name" in e ? e.name : e.type,
-                        ).slice(0, 100)}
-                      </span>
-                    </button>
-                    {editable && e.type === "text" && (
-                      <button
-                        className="text-button"
-                        aria-label={`Edit text: ${String(e.text).slice(0, 100)}`}
-                        disabled={
-                          state.editLeases.some(
-                            (lease) =>
-                              lease.elementId === e.id &&
-                              lease.expiresAt > (now || 0) &&
-                              lease.sessionId !==
-                                managerRef.current?.sessionId &&
-                              leaseConflict(lease.groups, TEXT),
-                          ) ||
-                          dirty.current ||
-                          !!savingScenes ||
-                          !!state.pendingCount
-                        }
-                        onClick={() =>
-                          run(async () => {
-                            dialogTextId.current = e.id;
-                            try {
-                              await getLeaseManager().setActive(
-                                activeIds({ editingTextElement: e }),
-                              );
-                              const latest = api
-                                ?.getSceneElements()
-                                .find((element) => element.id === e.id);
-                              if (!latest || latest.type !== "text")
-                                throw new Error(
-                                  "This text is no longer available.",
-                                );
-                              const draft = readTextDraft(
-                                localStorage,
-                                origin.current,
-                                board.id,
-                                e.id,
-                              );
-                              setTextDialog({
-                                id: e.id,
-                                value: draft?.value ?? latest.text,
-                                baseline: baseline.current.map((record) =>
-                                  draft && record.id === e.id
-                                    ? draft.baseline
-                                    : record,
-                                ),
-                                recovered: !!draft,
-                              });
-                            } catch (failure) {
-                              dialogTextId.current = null;
-                              await getLeaseManager()
-                                .setActive([])
-                                .catch(() => {});
-                              throw failure;
-                            }
-                          })
-                        }
-                      >
-                        Edit
-                      </button>
-                    )}
-                    {state.editLeases
-                      .filter(
-                        (lease) =>
-                          lease.elementId === e.id &&
-                          lease.expiresAt > (now || 0),
-                      )
-                      .map((lease) => (
-                        <small
-                          className="editing-badge"
-                          key={`${lease.elementId}:${lease.sessionId}:${lease.groups}`}
-                        >
-                          {lease.name}
-                          {lease.identity === state.identity &&
-                          lease.sessionId !== managerRef.current?.sessionId
-                            ? " (another tab)"
-                            : ""}{" "}
-                          is editing
-                        </small>
-                      ))}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <BoardPanels
-                kind={panel}
-                board={board}
-                state={state}
-                actions={actions}
-                selected={selected}
-                api={api}
-                run={run}
-              />
-            )}
-          </aside>
-        )}
+                </div>
+              ) : panelView === "library" ? (
+                <LibraryPanel
+                  api={api}
+                  editable={editable}
+                  personal={personalLibrary}
+                />
+              ) : panelView === "comments" ? (
+                <CommentList
+                  board={board}
+                  state={state}
+                  onPick={(id) => {
+                    const c = state.comments.find((x) => x.id === id);
+                    if (!c || !api) return;
+                    const el = api
+                      .getSceneElements()
+                      .find((e) => e.id === c.elementId);
+                    if (el) api.scrollToContent(el, { animate: true });
+                    setOpenThread(id);
+                  }}
+                />
+              ) : (
+                <BoardPanels
+                  kind={panelView}
+                  board={board}
+                  state={state}
+                  actions={actions}
+                  selected={selected}
+                  api={api}
+                  run={run}
+                />
+              )}
+            </div>
+          )}
+        </aside>
       </div>
       <CommandRecovery state={state} actions={actions} boardId={board.id} />
       {((unsaved && !dirty.current && !state.pendingCount && !savingScenes) ||
@@ -1280,6 +1747,33 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           </button>
           <button className="button" onClick={acceptServerScene}>
             Use server version
+          </button>
+        </div>
+      )}
+      {savedTemplate && (
+        <div className="editor-toast" role="status" key={savedTemplate.id}>
+          <span className="editor-toast-icon">
+            <Check size={15} strokeWidth={3} />
+          </span>
+          <span>
+            Saved <b>{savedTemplate.name}</b> to Templates
+          </span>
+          <button
+            className="editor-toast-action"
+            onClick={() => {
+              const id = savedTemplate.id;
+              setSavedTemplate(null);
+              actions.selectBoard(id);
+            }}
+          >
+            Open template
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Dismiss"
+            onClick={() => setSavedTemplate(null)}
+          >
+            <X size={15} />
           </button>
         </div>
       )}
@@ -1450,6 +1944,51 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     </div>
   );
 }
+const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  editor: "Can edit",
+  commenter: "Can comment",
+  viewer: "Can view",
+};
+function expiresIn(at: number) {
+  const left = at - Date.now();
+  if (left <= 0) return "Expired";
+  const minutes = Math.round(left / 60000);
+  if (minutes < 60) return `Expires in ${Math.max(1, minutes)} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48)
+    return `Expires in ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const days = Math.round(hours / 24);
+  return `Expires in ${days} days`;
+}
+function RolePicker({
+  value,
+  onChange,
+  label,
+  className,
+}: {
+  value: string;
+  onChange: (role: "editor" | "commenter" | "viewer") => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <span className={`share-select ${className ?? ""}`}>
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) =>
+          onChange(e.target.value as "editor" | "commenter" | "viewer")
+        }
+      >
+        <option value="editor">Can edit</option>
+        <option value="commenter">Can comment</option>
+        <option value="viewer">Can view</option>
+      </select>
+      <ChevronDown size={14} aria-hidden="true" />
+    </span>
+  );
+}
 function ShareDialog({
   board,
   state,
@@ -1465,96 +2004,124 @@ function ShareDialog({
 }) {
   const [identity, setIdentity] = useState("");
   const [role, setRole] = useState<"editor" | "commenter" | "viewer">("editor");
+  const [linkRole, setLinkRole] = useState<"editor" | "commenter" | "viewer">(
+    "editor",
+  );
   const [hours, setHours] = useState(24);
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
   const owner = board.role === "owner";
+  const people = state.grants.filter(
+    (g) => g.boardId === board.id && g.identity !== state.identity,
+  );
+  const has = new Set(people.map((g) => g.identity));
+  const candidates = state.members.filter(
+    (m) => m.workspaceId === board.workspaceId && m.identity !== state.identity,
+  );
+  const links = state.invitations.filter(
+    (i) => i.boardId === board.id && !i.revoked,
+  );
+  const total = people.length + 1;
   return (
-    <Modal title={`Share “${board.title}”`} onClose={close}>
-      <p className="muted">
-        Private by default. Choose who can join the conversation.
+    <Modal title="Share board" className="share-modal" onClose={close}>
+      <p className="share-lede">
+        <b>{board.title}</b> is private. Only the people below can open it.
       </p>
       {owner && (
         <form
+          className="share-invite"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!identity.trim()) return;
             run(async () => {
               await actions.grantMember(board.id, identity.trim(), role);
               setIdentity("");
             });
           }}
         >
-          <label className="field">
-            {board.workspaceId
-              ? "Workspace member"
-              : "Invite a member by identity"}
-            {board.workspaceId ? (
+          <span className="share-invite-icon" aria-hidden="true">
+            <Users size={18} />
+          </span>
+          {board.workspaceId ? (
+            <span className="share-select share-invite-who">
               <select
                 aria-label="Workspace member"
-                required
                 value={identity}
+                disabled={!candidates.length}
                 onChange={(e) => setIdentity(e.target.value)}
               >
-                <option value="">Choose a member</option>
-                {state.members
-                  .filter(
-                    (m) =>
-                      m.workspaceId === board.workspaceId &&
-                      m.identity !== state.identity,
-                  )
-                  .map((m) => (
-                    <option value={m.identity} key={m.identity}>
-                      {m.name} · {m.identity.slice(0, 8)}
-                    </option>
-                  ))}
+                <option value="">
+                  {candidates.length
+                    ? "Add a workspace member"
+                    : "Everyone in this workspace is here"}
+                </option>
+                {candidates.map((m) => (
+                  <option
+                    value={m.identity}
+                    key={m.identity}
+                    disabled={has.has(m.identity)}
+                  >
+                    {m.name}
+                    {has.has(m.identity) ? " (has access)" : ""}
+                  </option>
+                ))}
               </select>
-            ) : (
-              <input
-                required
-                placeholder="Paste their server identity"
-                value={identity}
-                onChange={(e) => setIdentity(e.target.value)}
-              />
-            )}
-          </label>
-          <div className="inline-form">
-            <select
-              aria-label="Member role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as typeof role)}
-            >
-              <option value="editor">Can edit</option>
-              <option value="commenter">Can comment</option>
-              <option value="viewer">Can view</option>
-            </select>
-            <button className="button primary" disabled={!identity.trim()}>
-              <Users size={16} />
-              Add member
-            </button>
-          </div>
+              <ChevronDown size={14} aria-hidden="true" />
+            </span>
+          ) : (
+            <input
+              className="share-invite-who"
+              aria-label="Server identity"
+              placeholder="Paste someone's server identity"
+              value={identity}
+              onChange={(e) => setIdentity(e.target.value)}
+            />
+          )}
+          <RolePicker value={role} onChange={setRole} label="Member role" />
+          <button
+            className="button primary share-invite-go"
+            disabled={!identity.trim()}
+          >
+            Invite
+          </button>
         </form>
       )}
-      <h3>People with access</h3>
-      <div className="member-row">
-        <span className="avatar">{initial(state.displayName)}</span>
-        <span>
-          {state.displayName} <small>(you)</small>
-        </span>
-        <span className="role-label">{board.role}</span>
+      <div className="share-section-head">
+        <span>Who has access</span>
+        <small>
+          {total} {total === 1 ? "person" : "people"}
+        </small>
       </div>
-      {state.grants
-        .filter((g) => g.boardId === board.id && g.identity !== state.identity)
-        .map((g) => (
-          <div className="member-row" key={g.id}>
-            <span className="avatar">{initial(g.name || g.identity)}</span>
-            <span className="member-name" title={g.identity}>
-              {g.name || g.identity}
+      <ul className="share-people">
+        <li className="share-person">
+          <span className="avatar you">{initial(state.displayName)}</span>
+          <span className="share-person-name">
+            <b>{state.displayName || "You"}</b>
+            <small>You</small>
+          </span>
+          <span className="share-role-tag">{ROLE_LABEL[board.role]}</span>
+        </li>
+        {people.map((g) => (
+          <li className="share-person" key={g.id}>
+            <span
+              className="avatar"
+              style={{
+                background: collaboratorColor(g.identity).stroke,
+                color: "#fff",
+              }}
+            >
+              {initial(g.name || g.identity)}
             </span>
-            <span className="role-label">{g.role}</span>
+            <span className="share-person-name" title={g.identity}>
+              <b>{g.name || "Unnamed member"}</b>
+              <small>{g.identity.slice(0, 12)}</small>
+            </span>
+            <span className="share-role-tag">{ROLE_LABEL[g.role]}</span>
             {owner && (
               <button
-                className="icon-button"
+                className="share-remove"
                 aria-label={`Remove ${g.name || g.identity}`}
+                title="Remove access"
                 onClick={() =>
                   run(() => actions.revokeMember(board.id, g.identity))
                 }
@@ -1562,41 +2129,48 @@ function ShareDialog({
                 <X size={15} />
               </button>
             )}
-          </div>
+          </li>
         ))}
+      </ul>
       {owner && (
-        <>
-          <div className="section-rule" />
-          <h3>Guest invitation link</h3>
-          <p className="muted">
-            Anyone with the link can join until it expires or you revoke it.
-          </p>
-          <div className="inline-form">
-            <select
-              aria-label="Invitation role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as typeof role)}
-            >
-              <option value="editor">Can edit</option>
-              <option value="commenter">Can comment</option>
-              <option value="viewer">Can view</option>
-            </select>
-            <select
-              aria-label="Invitation expiry"
-              value={hours}
-              onChange={(e) => setHours(Number(e.target.value))}
-            >
-              <option value={1}>1 hour</option>
-              <option value={24}>24 hours</option>
-              <option value={168}>7 days</option>
-            </select>
+        <section className="share-link-card">
+          <div className="share-link-top">
+            <span className="share-link-icon" aria-hidden="true">
+              <Link2 size={18} />
+            </span>
+            <div className="share-link-text">
+              <b>Invite link</b>
+              <span>
+                Anyone with the link can join as a guest until it expires or you
+                turn it off.
+              </span>
+            </div>
+          </div>
+          <div className="share-link-controls">
+            <RolePicker
+              value={linkRole}
+              onChange={setLinkRole}
+              label="Invitation role"
+            />
+            <span className="share-select">
+              <select
+                aria-label="Invitation expiry"
+                value={hours}
+                onChange={(e) => setHours(Number(e.target.value))}
+              >
+                <option value={1}>For 1 hour</option>
+                <option value={24}>For 24 hours</option>
+                <option value={168}>For 7 days</option>
+              </select>
+              <ChevronDown size={14} aria-hidden="true" />
+            </span>
             <button
-              className="button"
+              className="button share-link-make"
               onClick={() =>
                 run(async () => {
                   const token = await actions.createInvite(
                     board.id,
-                    role,
+                    linkRole,
                     hours,
                   );
                   setLink(actions.invitationLink("board", token, board.id));
@@ -1608,10 +2182,17 @@ function ShareDialog({
             </button>
           </div>
           {link && (
-            <div className="copy-link">
-              <input aria-label="Invitation URL" readOnly value={link} />
+            <div className="share-link-field">
+              <input
+                aria-label="Invitation URL"
+                readOnly
+                value={link}
+                onFocus={(e) => e.currentTarget.select()}
+              />
               <button
-                className="button primary"
+                className={`share-copy ${copied ? "is-copied" : ""}`}
+                aria-label={copied ? "Copied" : "Copy link"}
+                title={copied ? "Copied" : "Copy link"}
                 onClick={() =>
                   run(async () => {
                     await navigator.clipboard.writeText(link);
@@ -1619,33 +2200,122 @@ function ShareDialog({
                   })
                 }
               >
-                {copied ? <Check size={15} /> : <Share2 size={15} />}{" "}
-                {copied ? "Copied" : "Copy"}
+                {copied ? <Check size={16} /> : <Copy size={16} />}
               </button>
             </div>
           )}
-          {state.invitations
-            .filter((i) => i.boardId === board.id && !i.revoked)
-            .map((i) => (
-              <div className="invite-row" key={i.id}>
-                <span>
-                  {i.role} link
-                  <small>
-                    {i.expiresAt < Date.now()
-                      ? "Expired"
-                      : `Expires ${new Date(i.expiresAt).toLocaleString()}`}
+          {links.length > 0 && (
+            <ul className="share-links">
+              {links.map((i) => (
+                <li key={i.id}>
+                  <Link2 size={14} aria-hidden="true" />
+                  <span>{ROLE_LABEL[i.role]} link</span>
+                  <small
+                    className={i.expiresAt < Date.now() ? "is-expired" : ""}
+                  >
+                    {expiresIn(i.expiresAt)}
                   </small>
-                </span>
-                <button
-                  className="text-button danger-text"
-                  onClick={() => run(() => actions.revokeInvite(i.id))}
-                >
-                  Revoke
-                </button>
-              </div>
-            ))}
-        </>
+                  <button
+                    className="share-revoke"
+                    onClick={() => run(() => actions.revokeInvite(i.id))}
+                  >
+                    Turn off
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
+      <footer className="modal-footer share-footer">
+        <span className="share-footnote">
+          <Lock size={14} aria-hidden="true" />
+          {owner
+            ? "Private by default"
+            : "Only the board owner can invite people"}
+        </span>
+        <button className="button primary" onClick={close}>
+          Done
+        </button>
+      </footer>
     </Modal>
+  );
+}
+
+/**
+ * Timer digits that flip like a split-flap clock: each digit is its own
+ * tile, keyed by its value, so a change mounts a new tile that flips down
+ * into place while the old one flips away behind it.
+ */
+function FlipDigits({ text }: { text: string }) {
+  return (
+    <span className="flip-digits" aria-label={text}>
+      {text.split("").map((ch, i) =>
+        ch === ":" ? (
+          <span className="flip-colon" key={`c${i}`} aria-hidden="true">
+            :
+          </span>
+        ) : (
+          <span className="flip-slot" key={`s${i}`} aria-hidden="true">
+            <span className="flip-digit" key={ch}>
+              {ch}
+            </span>
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
+type SaveKind = "busy" | "offline" | "saving" | "unsaved" | "saved";
+
+function SaveStatus({
+  kind,
+  label,
+  detail,
+}: {
+  kind: SaveKind;
+  label: string;
+  detail: string;
+}) {
+  const [since] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (kind !== "saved") return;
+    const id = setInterval(() => tick((n) => n + 1), 20000);
+    return () => clearInterval(id);
+  }, [kind]);
+  const ago = Math.round((Date.now() - since) / 60000);
+  const when =
+    kind === "saved"
+      ? ago < 1
+        ? "just now"
+        : ago < 60
+          ? `${ago} min ago`
+          : `${Math.round(ago / 60)} h ago`
+      : "";
+  return (
+    <span
+      className={`save-state is-${kind}`}
+      role="status"
+      aria-live="polite"
+      data-tip={detail || undefined}
+    >
+      <span className="save-icon" aria-hidden="true">
+        {kind === "saved" ? (
+          <Check size={15} strokeWidth={2.75} />
+        ) : kind === "offline" ? (
+          <CloudOff size={13} />
+        ) : kind === "unsaved" ? (
+          <i />
+        ) : (
+          <LoaderCircle size={13} />
+        )}
+      </span>
+      <span className="save-text">
+        {label}
+        {when && <small>{when}</small>}
+      </span>
+    </span>
   );
 }

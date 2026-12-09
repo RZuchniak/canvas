@@ -1,5 +1,12 @@
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { SceneElement } from "./domain";
+import {
+  CANVAS_FONT,
+  CANVAS_INK,
+  SECTION_COLORS,
+  sticky,
+  type SectionColor,
+} from "./canvas-style";
 export interface BoardTemplate {
   id: string;
   name: string;
@@ -17,13 +24,13 @@ const text = (label: string, x: number, y: number, size = 24) => ({
   x,
   y,
   fontSize: size,
-  fontFamily: 2,
-  strokeColor: "#263244",
+  fontFamily: CANVAS_FONT,
+  strokeColor: CANVAS_INK,
 });
 const section = (
   label: string,
   x: number,
-  color: string,
+  color: SectionColor,
   width = 340,
   y = 100,
   height = 450,
@@ -34,10 +41,12 @@ const section = (
     y,
     width,
     height,
-    backgroundColor: color,
+    backgroundColor: SECTION_COLORS[color].fill,
     fillStyle: "solid" as const,
-    strokeColor: "transparent",
+    strokeColor: SECTION_COLORS[color].stroke,
+    strokeWidth: 1,
     roughness: 0,
+    roundness: { type: 3 as const },
   },
   text(label, x + 24, y + 24, 22),
 ];
@@ -45,7 +54,7 @@ export function generatedBoardElements(
   plan: AiBoardPlan,
   title: string,
 ): SceneElement[] {
-  const colors = ["#e0f1e5", "#fff0d6", "#e5e9fc", "#dceaf8", "#f8e2e8"];
+  const colors: SectionColor[] = ["green", "yellow", "blue", "violet", "pink"];
   const width = 384;
   const noteHeight = 176;
   const noteStep = noteHeight + 14;
@@ -67,24 +76,9 @@ export function generatedBoardElements(
             ? { ...element, width: width - 48, autoResize: false }
             : element,
         ),
-        ...notes.map((label, row) => ({
-          type: "rectangle" as const,
-          x: x + 24,
-          y: 176 + row * noteStep,
-          width: width - 48,
-          height: noteHeight,
-          backgroundColor: "#fff0a6",
-          fillStyle: "solid" as const,
-          strokeColor: "#d9bf60",
-          roughness: 0,
-          roundness: { type: 3 },
-          label: {
-            text: label,
-            fontSize: 20,
-            fontFamily: 2,
-            strokeColor: "#403a22",
-          },
-        })),
+        ...notes.map((label, row) =>
+          sticky(x + 24, 176 + row * noteStep, label, width - 48, noteHeight),
+        ),
       ];
     }),
   ]) as unknown as SceneElement[];
@@ -105,9 +99,9 @@ export const templates: BoardTemplate[] = [
     elements: () =>
       convertToExcalidrawElements([
         text("A little reflection. A better next chapter.", 0, 0, 32),
-        ...section("What went well", 0, "#e0f1e5"),
-        ...section("What could improve", 370, "#fff0d6"),
-        ...section("What we’ll try next", 740, "#e5e9fc"),
+        ...section("What went well", 0, "green"),
+        ...section("What could improve", 370, "yellow"),
+        ...section("What we’ll try next", 740, "blue"),
       ]) as unknown as SceneElement[],
   },
   {
@@ -118,8 +112,8 @@ export const templates: BoardTemplate[] = [
     elements: () =>
       convertToExcalidrawElements([
         text("What if we could…", 0, 0, 36),
-        ...section("The opportunity", 0, "#fff0d6"),
-        ...section("Ideas, big and small", 370, "#e5e9fc", 700),
+        ...section("The opportunity", 0, "yellow"),
+        ...section("Ideas, big and small", 370, "blue", 700),
       ]) as unknown as SceneElement[],
   },
   {
@@ -130,13 +124,13 @@ export const templates: BoardTemplate[] = [
     elements: () =>
       convertToExcalidrawElements([
         text("Where should we focus?", 0, 0, 32),
-        ...section("Quick wins", 0, "#e0f1e5", 450, 100, 300),
+        ...section("Quick wins", 0, "green", 450, 100, 300),
         text("Low effort · High impact", 24, 166, 18),
-        ...section("Big bets", 480, "#e5e9fc", 450, 100, 300),
+        ...section("Big bets", 480, "blue", 450, 100, 300),
         text("High effort · High impact", 504, 166, 18),
-        ...section("Fill-ins", 0, "#fff0d6", 450, 430, 300),
+        ...section("Fill-ins", 0, "yellow", 450, 430, 300),
         text("Low effort · Low impact", 24, 496, 18),
-        ...section("Defer", 480, "#f1f2f4", 450, 430, 300),
+        ...section("Defer", 480, "gray", 450, 430, 300),
         text("High effort · Low impact", 504, 496, 18),
         text("Move your ideas between quadrants.", 0, 770, 20),
       ]) as unknown as SceneElement[],
@@ -149,9 +143,9 @@ export const templates: BoardTemplate[] = [
     elements: () =>
       convertToExcalidrawElements([
         text("From idea to done", 0, 0, 36),
-        ...section("Backlog", 0, "#f1f2f4"),
-        ...section("In progress", 370, "#e5e9fc"),
-        ...section("Done", 740, "#e0f1e5"),
+        ...section("Backlog", 0, "gray"),
+        ...section("In progress", 370, "blue"),
+        ...section("Done", 740, "green"),
       ]) as unknown as SceneElement[],
   },
 ];
