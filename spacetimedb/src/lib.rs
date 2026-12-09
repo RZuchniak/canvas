@@ -2428,6 +2428,24 @@ pub fn save_snapshot(
     touch(ctx, b, "Checkpoint saved")?;
     Ok(())
 }
+/// Renames a checkpoint; anyone who can edit the board can rename it.
+#[spacetimedb::reducer]
+pub fn rename_snapshot(ctx: &ReducerContext, id: String, label: String) -> Result<(), String> {
+    let s = ctx
+        .db
+        .snapshot()
+        .id()
+        .find(&id)
+        .ok_or("Checkpoint unavailable")?;
+    access(ctx, &s.board_id, 3, true)?;
+    let label = label.trim().to_string();
+    if label.is_empty() {
+        return Err("Give the checkpoint a name".into());
+    }
+    bounded(&label, 200)?;
+    ctx.db.snapshot().id().update(Snapshot { label, ..s });
+    Ok(())
+}
 #[spacetimedb::reducer]
 pub fn restore_snapshot(
     ctx: &ReducerContext,

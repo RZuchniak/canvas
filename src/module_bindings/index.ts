@@ -93,6 +93,7 @@ import RevokeOrganizationInviteReducer from "./revoke_organization_invite_reduce
 import RevokeWorkspaceInviteReducer from "./revoke_workspace_invite_reducer";
 import SaveDraftReducer from "./save_draft_reducer";
 import SaveSnapshotReducer from "./save_snapshot_reducer";
+import RenameSnapshotReducer from "./rename_snapshot_reducer";
 import SetInstanceAccountReducer from "./set_instance_account_reducer";
 import SetPrivateWritingReducer from "./set_private_writing_reducer";
 import SetProfileReducer from "./set_profile_reducer";
@@ -461,6 +462,7 @@ const reducersSchema = __reducers(
   __reducerSchema("revoke_workspace_invite", RevokeWorkspaceInviteReducer),
   __reducerSchema("save_draft", SaveDraftReducer),
   __reducerSchema("save_snapshot", SaveSnapshotReducer),
+  __reducerSchema("rename_snapshot", RenameSnapshotReducer),
   __reducerSchema("set_instance_account", SetInstanceAccountReducer),
   __reducerSchema("set_private_writing", SetPrivateWritingReducer),
   __reducerSchema("set_profile", SetProfileReducer),
