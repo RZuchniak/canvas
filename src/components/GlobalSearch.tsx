@@ -5,6 +5,7 @@ import {
   Folder,
   LayoutTemplate,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -24,6 +25,28 @@ const GROUPS: Array<[Result["kind"], string]> = [
   ["folder", "Folders"],
   ["workspace", "Workspaces"],
 ];
+
+// Boards picked from search, newest first, so an empty search can offer
+// them again. Only ids are kept, in this browser.
+const RECENT_KEY = "canvas.search.recent";
+function readRecent(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function remember(id: string) {
+  try {
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify([id, ...readRecent().filter((x) => x !== id)].slice(0, 8)),
+    );
+  } catch {
+    /* Private browsing: nothing to remember. */
+  }
+}
 
 function matches(text: string, words: string[]) {
   const value = text.toLowerCase();
@@ -66,10 +89,53 @@ export function GlobalSearch({
   const input = useRef<HTMLInputElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const nameOf = (id: string) =>
+    workspaces.find((w) => w.id === id)?.name ?? homeName;
+  const asBoard = (board: Board): Result => ({
+    kind: "board",
+    board,
+    workspace: nameOf(board.workspaceId),
+  });
+  // Before anything is typed: boards picked from search lately, starred
+  // boards, recently edited ones, and a few templates to start from.
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const suggestions = useMemo<Array<[string, Result[]]>>(() => {
+    if (words.length) return [];
+    const live = boards.filter((b) => !b.archived);
+    const byId = new Map(live.map((b) => [b.id, b]));
+    const recent = recentIds
+      .map((id) => byId.get(id))
+      .filter((b): b is Board => !!b)
+      .slice(0, 4);
+    const seen = new Set(recent.map((b) => b.id));
+    const starred = live
+      .filter((b) => b.favorite && !seen.has(b.id))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 3);
+    starred.forEach((b) => seen.add(b.id));
+    const edited = live
+      .filter((b) => !seen.has(b.id))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, recent.length ? 3 : 5);
+    const sections: Array<[string, Result[]]> = [
+      ["Recently opened", recent.map(asBoard)],
+      ["Starred", starred.map(asBoard)],
+      [
+        recent.length ? "Recently edited" : "Jump back in",
+        edited.map(asBoard),
+      ],
+      [
+        "Start from a template",
+        templates
+          .slice(0, 3)
+          .map((t) => ({ kind: "template" as const, ...t })),
+      ],
+    ];
+    return sections.filter(([, items]) => items.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, boards, templates, workspaces, homeName, recentIds]);
   const results = useMemo<Result[]>(() => {
-    if (!words.length) return [];
-    const nameOf = (id: string) =>
-      workspaces.find((w) => w.id === id)?.name ?? homeName;
+    if (!words.length) return suggestions.flatMap(([, items]) => items);
     return [
       ...boards
         .filter((b) => matches(`${b.title} ${b.folder}`, words))
@@ -98,7 +164,7 @@ export function GlobalSearch({
         .map((w) => ({ kind: "workspace" as const, ...w })),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, boards, templates, folders, workspaces, homeName]);
+  }, [query, boards, templates, folders, workspaces, homeName, suggestions]);
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -122,7 +188,10 @@ export function GlobalSearch({
     setOpen(false);
     setQuery("");
     input.current?.blur();
-    if (r.kind === "board") onBoard(r.board);
+    if (r.kind === "board") {
+      remember(r.board.id);
+      onBoard(r.board);
+    }
     else if (r.kind === "template") onTemplate(r.id);
     else if (r.kind === "folder") onFolder(r.name);
     else onWorkspace(r.id);
@@ -136,12 +205,17 @@ export function GlobalSearch({
         <input
           ref={input}
           role="combobox"
-          aria-expanded={open && !!words.length}
+          aria-expanded={open && results.length > 0}
           aria-controls="global-search-results"
           aria-label="Search boards, templates, folders and workspaces"
           placeholder="Search everything"
           value={query}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setRecentIds(readRecent());
+            setActive(0);
+            setOpen(true);
+          }}
+          onClick={() => setOpen(true)}
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
@@ -197,27 +271,32 @@ export function GlobalSearch({
           />
         </button>
       </label>
-      {open && words.length > 0 && (
+      {open && (words.length > 0 || results.length > 0) && (
         <div
-          className="dropdown search-results"
+          className={`dropdown search-results ${words.length ? "" : "is-suggestions"}`}
           id="global-search-results"
           role="listbox"
         >
           {!results.length && (
             <p className="search-empty">Nothing matches “{query.trim()}”.</p>
           )}
-          {GROUPS.map(([kind, label]) => {
-            const group = results.filter((r) => r.kind === kind);
+          {(words.length
+            ? GROUPS.map(
+                ([kind, label]) =>
+                  [label, results.filter((r) => r.kind === kind)] as const,
+              )
+            : suggestions
+          ).map(([label, group]) => {
             if (!group.length) return null;
             return (
-              <div key={kind}>
+              <div key={label}>
                 <div className="dropdown-label">{label}</div>
                 {group.map((r) => {
                   index = results.indexOf(r);
                   const i = index;
                   return (
                     <button
-                      key={`${kind}:${r.kind === "board" ? r.board.id : r.kind === "folder" ? r.name : r.id}`}
+                      key={`${r.kind}:${r.kind === "board" ? r.board.id : r.kind === "folder" ? r.name : r.id}`}
                       role="option"
                       aria-selected={i === active}
                       className={
@@ -230,6 +309,8 @@ export function GlobalSearch({
                         <>
                           {r.board.archived ? (
                             <Trash2 size={16} />
+                          ) : r.board.favorite ? (
+                            <Star size={15} className="result-star" />
                           ) : (
                             <span className="result-dot" />
                           )}

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { GhostEmpty } from "./GhostEmpty";
 import {
   ArrowRight,
   ChevronRight,
@@ -265,10 +266,9 @@ export function ObjectTree({
 
   if (!total)
     return (
-      <div className="tree-empty">
-        <strong>This board is empty</strong>
-        <span>Shapes, text and frames will be listed here as you add them.</span>
-      </div>
+      <GhostEmpty title="This board is empty" rows={5}>
+        Shapes, text and frames will be listed here as you add them.
+      </GhostEmpty>
     );
   return (
     <div className="object-tree">
@@ -278,10 +278,9 @@ export function ObjectTree({
       {frameNodes.length ? (
         <ul role="tree">{frameNodes.map((n, i) => row(n, 0, i))}</ul>
       ) : (
-        <div className="tree-empty is-compact">
-          <strong>No frames yet</strong>
-          <span>Press F to draw one, then drop shapes inside it.</span>
-        </div>
+        <GhostEmpty title="No frames yet" rows={2} compact>
+          Press F to draw one, then drop shapes inside it.
+        </GhostEmpty>
       )}
       {loose.length > 0 && (
         <>

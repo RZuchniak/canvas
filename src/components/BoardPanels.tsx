@@ -28,6 +28,7 @@ import { Modal } from "../App";
 import { EmptyState } from "./EmptyState";
 import { accessibleBoardLink } from "../instances";
 import { selectedWorkshopNotes, workshopRecap } from "../workshop-recap";
+import { GhostEmpty } from "./GhostEmpty";
 /** "Today 2:14 PM", "Yesterday 9:02 AM" or "Dec 3, 4:30 PM". */
 function when(at: number) {
   const d = new Date(at);
@@ -319,14 +320,11 @@ export function BoardPanels({
             ))}
           </div>
         ) : (
-          <div className="tree-empty">
-            <strong>No checkpoints yet</strong>
-            <span>
-              {editable
-                ? "Save one before a big change, so you can always go back."
-                : "Checkpoints the team saves will show up here."}
-            </span>
-          </div>
+          <GhostEmpty title="No checkpoints yet" rows={3}>
+            {editable
+              ? "Save one before a big change, so you can always go back."
+              : "Checkpoints the team saves will show up here."}
+          </GhostEmpty>
         )}
         <h3 className="history-heading">Activity</h3>
         {activity.length ? (
@@ -345,10 +343,9 @@ export function BoardPanels({
             ))}
           </ol>
         ) : (
-          <div className="tree-empty">
-            <strong>Nothing has happened yet</strong>
-            <span>Edits, comments and checkpoints on this board appear here.</span>
-          </div>
+          <GhostEmpty title="Nothing has happened yet" rows={3}>
+            Edits, comments and checkpoints on this board appear here.
+          </GhostEmpty>
         )}
       </div>
     );

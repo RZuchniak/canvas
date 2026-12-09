@@ -10836,3 +10836,469 @@ button.share-footnote.invite-manage:hover {
     left 0.45s var(--ease),
     width 0.45s var(--ease);
 }
+
+/* Workspace settings (round 11): a wide dialog in the Share dialog's style,
+   split into Members, Invitations and General tabs. */
+.modal.ws-modal {
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(820px, calc(100dvh - 48px));
+  display: flex;
+  flex-direction: column;
+  padding: 28px 32px 22px;
+}
+.ws-modal > header {
+  margin-bottom: 6px;
+}
+.ws-modal > header h2 {
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+.ws-modal .share-lede {
+  margin-bottom: 16px;
+  max-width: 560px;
+}
+.ws-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #fff8e6;
+  color: #7a5a00;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.ws-notice svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ws-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 20px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fill);
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ws-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
+}
+.ws-tabs button:hover {
+  color: var(--ink);
+}
+.ws-tabs button.is-active {
+  background: #fff;
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 1px 3px rgb(30 30 60 / 8%);
+}
+.ws-tabs button.is-active svg {
+  color: var(--brand);
+}
+.ws-body {
+  flex: 1;
+  min-height: 260px;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px 4px;
+  animation: fade-in 0.2s var(--ease) both;
+}
+.ws-body > .ws-card + .ws-card,
+.ws-body > .share-people + .ws-card,
+.ws-body > .ws-empty + .ws-card {
+  margin-top: 14px;
+}
+.ws-body .share-section-head {
+  align-items: center;
+  margin-top: 4px;
+}
+.ws-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--brand);
+  transition: background 0.12s var(--ease);
+}
+.ws-link:hover {
+  background: rgb(105 101 219 / 10%);
+}
+.ws-people .share-person {
+  gap: 10px;
+}
+.ws-people .share-select select {
+  height: 32px;
+}
+.ws-people .share-role-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ws-people .share-role-tag svg {
+  color: #e8a400;
+}
+.share-person.is-closed {
+  opacity: 0.55;
+}
+.share-person.is-closed .avatar,
+.share-person.is-pending .avatar {
+  background: #fff;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+.ws-hint,
+.ws-empty {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ws-empty {
+  padding: 18px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+.ws-modal .share-invite {
+  margin-bottom: 10px;
+}
+.ws-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px 4px;
+  cursor: pointer;
+}
+.ws-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--brand);
+}
+.ws-check b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ws-check small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ws-field-row,
+.ws-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ws-field-row {
+  margin: -4px 0 16px 30px;
+  padding: 0 12px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+.ws-field-row:focus-within {
+  background: #fff;
+  border-color: var(--brand);
+}
+.ws-field-row input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent;
+  padding: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+.ws-modal .share-link-field.ws-result {
+  margin: 0 0 22px;
+  padding-left: 12px;
+}
+.ws-result > svg {
+  flex: none;
+  color: var(--brand);
+}
+.ws-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.ws-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ws-card-head b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.ws-card-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.ws-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgb(105 101 219 / 10%);
+  color: var(--brand);
+}
+.ws-card-icon.is-warn {
+  background: #fff3d6;
+  color: #b07800;
+}
+.ws-card-icon.is-danger {
+  background: #ffe8e8;
+  color: #e03131;
+}
+.ws-inline {
+  padding-left: 46px;
+}
+.ws-inline input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  font-size: 14px;
+}
+.ws-inline input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgb(105 101 219 / 14%);
+  outline: none;
+}
+.ws-inline input:disabled {
+  background: var(--fill);
+  color: var(--ink-2);
+}
+.ws-inline .button {
+  flex: none;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+}
+.ws-wide-select {
+  flex: 1;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+}
+.ws-wide-select select {
+  width: 100%;
+  height: 36px;
+  color: var(--ink);
+}
+.ws-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 46px;
+}
+.ws-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 550;
+}
+.ws-list li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-list .button {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+}
+.ws-error {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fff0f0;
+  color: #c92a2a;
+  font-size: 13px;
+}
+.ws-server {
+  font-size: 13.5px;
+}
+.ws-server h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ws-server .field input,
+.ws-server .field textarea,
+.ws-server textarea {
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+.ws-modal .share-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .modal.ws-modal {
+    padding: 22px 18px 16px;
+  }
+  .ws-inline,
+  .ws-list {
+    padding-left: 0;
+  }
+  .ws-field-row {
+    margin-left: 0;
+  }
+}
+
+/* Top search (round 11): no purple ring on focus; it just turns white with
+   a soft lift. Results open on click, with suggestions before typing. */
+.global-search .search-box:focus-within,
+.workspace-top.is-scrolled .global-search .search-box:focus-within {
+  background: #fff;
+  border-color: var(--line);
+  box-shadow: 0 6px 20px -10px rgb(30 30 60 / 22%);
+}
+.global-search .search-box input:focus {
+  border-color: transparent !important;
+  box-shadow: none;
+  outline: none;
+}
+.search-results .result-star {
+  flex: none;
+  color: #f0a500;
+  fill: #ffd43b;
+}
+.search-results.is-suggestions .dropdown-label {
+  padding-top: 8px;
+}
+
+/* ===== Round 12: sentence-case panel labels, skeleton empty states ===== */
+.editor-panel .editor-panel-inner .panel-content h3,
+.editor-panel .editor-panel-inner .panel-content h3.history-heading,
+.editor-panel .editor-panel-inner .panel-content h3.tree-heading,
+.editor-panel .editor-panel-inner .panel-content h3.library-heading {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.ghost-empty {
+  display: grid;
+  margin: 0 0 18px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ghost-empty > * {
+  grid-area: 1 / 1;
+}
+.ghost-empty-rows {
+  display: grid;
+  gap: 6px;
+  padding: 2px 4px;
+  filter: blur(2px);
+  opacity: 0.35;
+}
+.ghost-empty-rows i {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: #f0f0f5;
+}
+.ghost-empty-rows b {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: #d9d9e3;
+}
+.ghost-empty-rows s {
+  width: var(--w, 60%);
+  height: 9px;
+  border-radius: 5px;
+  background: #d9d9e3;
+}
+.ghost-empty .library-empty-note {
+  max-width: calc(100% - 24px);
+}
+.ghost-empty.is-compact {
+  margin-bottom: 10px;
+}
+.ghost-empty.is-compact .library-empty-note {
+  padding: 8px 14px;
+}
+/* The properties pane pushes the left tool column over instead of covering
+   it, and both move together. */
+.canvas-area .canvas-extra-tools {
+  transform: translateX(var(--pane-shift, 0px));
+  transition: transform 0.22s var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+.canvas-area .excalidraw .App-menu__left {
+  animation: props-pane-in 0.22s var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+@keyframes props-pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-area .canvas-extra-tools { transition: none; }
+  .canvas-area .excalidraw .App-menu__left { animation: none; }
+}
