@@ -1,0 +1,27 @@
+{
+	admin off
+}
+
+{$CANVAS_SHARED_SITE::80} {
+	root * /srv/canvas
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+	}
+	@entry path / /index.html
+	header @entry Cache-Control "no-cache"
+	route {
+		import /etc/caddy/accounts.caddy
+		handle /control/* {
+			respond "Not found" 404
+		}
+		file_server
+	}
+}
+
+:8088 {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+}

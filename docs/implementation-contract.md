@@ -1,0 +1,15 @@
+# Implementation coordination
+
+Project root: C:\Code\canvas. Read product-plan.md for full scope. User requests Rust SpacetimeDB backend and GPT-6.1 Sol medium implementation agents. App working name Canvas. Self-hosted local development/distribution; no cloud publication.
+
+Ownership: backend agent owns spacetimedb/** and docs/backend-contract.md. Frontend agent owns src/App.tsx, src/styles.css, src/components/**, src/templates.ts. Platform agent owns companion/**, deploy/**, compose.yaml, Dockerfile, scripts/backup* and restore*, docs/self-hosting.md. Parent owns root configs/dependencies, src/domain.ts, src/store.ts, generated bindings, tooling and integration tests. Do not touch another owner's files without coordinating.
+
+Backend interface: use Rust module SDK =2.12.0. IDs are UUID-like strings, revisions u64. Actor IDs derive from ctx.sender(); never trust actor parameters. JSON for Excalidraw element bodies but one database row per element. All board-bearing data is private with caller-scoped read views. Receipts and history commit atomically with edits. Expose a documented reducer/view contract promptly so the parent can implement the TS adapter. Prefer snake_case Rust and generated camelCase TS bindings. Add needed schema via clear documented fields, not guessed frontend compatibility.
+
+Domain fields and store actions are defined in src/domain.ts. UI consumes useCanvas() from src/store.ts: { state, actions }. Store/transport implemented by parent. No fake online state or silent local-only fallback. An offline/error screen can configure endpoint/database, reconnect, and show recovery information. Name profile and reusable server-issued identity support initial boot; bundled OIDC integration will be added by parent/platform.
+
+Canvas editing: UI passes complete current scene to actions.saveScene(boardId,elements); parent computes object patches and revisions. Application controls undo/redo and remote updates use CaptureUpdateAction.NEVER. Canvas component must prevent remote-update echo and preserve local selection. Prefer Excalidraw wrappers/overlays for sticky notes, frames, comments, timer/voting, drafts and presentation. Handle actual 0.18.1 API; no dependence on unreleased master features.
+
+Platform: Rust Axum companion handles static UI and authenticated local-volume assets. Validate bearer credentials by asking SpacetimeDB as the caller (SQL against authorized board views); never accept a claimed identity header. Route GET /api/health, GET /api/config, POST /api/assets/:board_id (raw bytes with safe content type), GET /api/assets/:board_id/:asset_id authenticated. Parent coordinates asset reference URLs and metadata. Add optional OIDC configuration/provider Compose support; do not invent custom password authentication. Backup must stop writes/services consistently and capture all state/keys, not copy live changing files.
+
+Everyone: report implemented scope and tests accurately. Prefer complete working flows over decorative controls. Coordinate necessary deviations from the product plan.

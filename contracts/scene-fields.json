@@ -1,0 +1,7 @@
+{
+  "geometry": ["x", "y", "width", "height", "angle", "points", "scale", "pressures", "simulatePressure", "lastCommittedPoint", "elbowed", "fixedSegments", "startIsSpecial", "endIsSpecial"],
+  "style": ["strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "strokeStyle", "roughness", "opacity", "roundness", "startArrowhead", "endArrowhead", "seed"],
+  "text": ["text", "originalText", "fontFamily", "fontSize", "lineHeight", "textAlign", "verticalAlign", "autoResize"],
+  "bookkeeping": ["version", "versionNonce", "updated"],
+  "textDimensions": ["width", "height"]
+}

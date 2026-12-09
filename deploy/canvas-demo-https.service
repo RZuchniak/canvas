@@ -1,0 +1,33 @@
+[Unit]
+Description=Public HTTPS gateway for Canvas
+Wants=network-online.target canvas-demo.service
+After=network-online.target canvas-demo.service
+
+[Service]
+Type=simple
+DynamicUser=true
+StateDirectory=canvas-demo-tls
+StateDirectoryMode=0700
+UMask=0077
+EnvironmentFile=/etc/canvas-demo/https
+Environment=XDG_DATA_HOME=/var/lib/canvas-demo-tls/data
+Environment=XDG_CONFIG_HOME=/var/lib/canvas-demo-tls/config
+Environment=CANVAS_CADDY_ADMIN=off
+Environment=CANVAS_PROXY_HEALTH_SITE=:3195
+Environment=CANVAS_DB_UPSTREAM=127.0.0.1:3191
+Environment=CANVAS_WEB_UPSTREAM=127.0.0.1:3192
+Environment=CANVAS_CONTROL_UPSTREAM=127.0.0.1:3193
+Environment=CANVAS_ROUTE_DIR=/opt/canvas-demo/current/deploy/routes
+ExecStartPre=/opt/canvas-demo/current/bin/caddy validate --config /opt/canvas-demo/current/deploy/Caddyfile --adapter caddyfile
+ExecStart=/opt/canvas-demo/current/bin/caddy run --config /opt/canvas-demo/current/deploy/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

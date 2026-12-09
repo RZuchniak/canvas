@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+home_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+if [[ -f $home_dir/.canvas-managed-by ]]; then
+    IFS= read -r controller < "$home_dir/.canvas-managed-by"
+    echo "Run the Canvas command from $controller." >&2
+    exit 1
+fi
+exec 9>"$home_dir/.canvas.lock"
+flock -n 9 || { echo 'Another Canvas operator command is running.' >&2; exit 1; }
+active=$home_dir
+if [[ -f $home_dir/.canvas-current ]]; then
+    IFS= read -r active < "$home_dir/.canvas-current"
+fi
+
+version() {
+    local value
+    value=$(cat "$1/VERSION")
+    [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
+    printf '%s\n' "$value"
+}
+
+load_images() (
+    cd -- "$1"
+    version "$PWD" >/dev/null
+    matches_release() {
+        local reference expected actual
+        [[ $(wc -l < IMAGES.list) -eq 5 ]] || return 1
+        while read -r reference expected; do
+            actual=$(docker image inspect "$reference" --format '{{.Id}}' 2>/dev/null) || return 1
+            [[ "$actual" == "$expected" ]] || return 1
+        done < IMAGES.list
+    }
+    if ! matches_release; then
+        sha256sum -c IMAGES.sha256
+        docker load --input images.tar
+        matches_release || { echo 'The loaded images do not match this release.' >&2; exit 1; }
+    fi
+)
+
+project() {
+    sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$1/.env"
+}
+
+installed() {
+    [[ -f "$active/.env" && $(project "$active") =~ ^canvas-[a-z0-9-]+$ ]] || {
+        echo 'Run this command from an installed Canvas package.' >&2
+        return 1
+    }
+}
+
+operator() (
+    installed
+    cd -- "$active"
+    local role=$1 action=$2 username=${3:-} password confirmation identity
+    if [[ -z "$username" ]]; then
+        if [[ ! -t 0 ]]; then
+            echo 'Supply CANVAS_ADMIN_USERNAME and CANVAS_ADMIN_PASSWORD_FILE to set up the administrator non-interactively.' >&2
+            exit 1
+        fi
+        read -r -p 'Canvas username: ' username
+    fi
+    if [[ -n ${CANVAS_ADMIN_PASSWORD_FILE:-} ]]; then
+        password=$(cat -- "$CANVAS_ADMIN_PASSWORD_FILE")
+    else
+        [[ -t 0 ]] || { echo 'Use a terminal or supply CANVAS_ADMIN_PASSWORD_FILE.' >&2; exit 1; }
+        read -r -s -p 'Canvas password: ' password
+        printf '\n'
+        read -r -s -p 'Confirm password: ' confirmation
+        printf '\n'
+        [[ "$password" == "$confirmation" ]] || { echo 'Passwords differ.' >&2; exit 1; }
+    fi
+    identity=$(printf '%s\n' "$password" | docker compose exec -T organization-auth node /app/organization-auth.mjs "$action" "$username")
+    unset password confirmation
+    if [[ "$action" == create ]]; then
+        docker compose exec -T database /app/admin-account.sh "$identity" "$role"
+    fi
+)
+
+start() (
+    cd -- "$active"
+    local hostname=${1:-}
+    if [[ -z "$hostname" && -f .env ]]; then
+        hostname=$(sed -n 's/^CANVAS_PUBLIC_URL=https:\/\///p' .env)
+    fi
+    [[ -n "$hostname" ]] || { echo 'Usage: ./canvas start CANVAS_HOSTNAME' >&2; exit 2; }
+    if [[ -f .env && -z $(project "$active") ]]; then
+        echo 'Use an unpacked Canvas package in a fresh directory for the managed install.' >&2
+        exit 1
+    fi
+    local package_version project_name
+    package_version=$(version "$active")
+    project_name="canvas-$(printf '%s' "$hostname" | sha256sum | cut -c1-16)"
+    if [[ ! -f .env ]] && docker compose --env-file deploy/env.example -p "$project_name" ps -a -q | grep -q .; then
+        echo 'An installed Canvas project already uses this hostname. Run Canvas from its installation directory.' >&2
+        exit 1
+    fi
+    load_images "$active"
+    CANVAS_PACKAGE_VERSION="$package_version" CANVAS_PACKAGE_PROJECT="$project_name" sh scripts/install.sh "$hostname"
+    if [[ ! -f .canvas-admin ]]; then
+        operator admin create "${CANVAS_ADMIN_USERNAME:-}"
+        touch .canvas-admin
+    fi
+    echo "Open https://$hostname and choose Sign in with your team account."
+)
+
+upgrade() (
+    [[ -n ${1:-} ]] || { echo 'Usage: ./canvas upgrade /path/to/unpacked-release' >&2; exit 2; }
+    local next old_project new_project next_version origin old_id state_dir old_ids
+    next=$(cd -- "$1" && pwd -P)
+    [[ "$next" != "$active" && ! -e "$next/.env" && -f "$active/.canvas-admin" ]] || { echo 'Upgrade from an initialized installation to a fresh unpacked release.' >&2; exit 1; }
+    old_project=$(project "$active")
+    [[ "$old_project" =~ ^canvas-[a-z0-9-]+$ ]]
+    next_version=$(version "$next")
+    [[ "$next_version" != "$(version "$active")" ]] || { echo 'Supply a different release version.' >&2; exit 1; }
+    new_project="${old_project:0:23}-$(date -u +%Y%m%d%H%M%S)"
+    origin=$(sed -n 's/^CANVAS_PUBLIC_URL=//p' "$active/.env")
+    old_id=$(curl -fsS --max-time 8 "$origin/api/instance" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    [[ "$old_id" =~ ^[a-f0-9]{64}$ ]]
+    load_images "$next"
+    old_ids=$(cd -- "$active" && docker compose ps --status running --quiet)
+    [[ -n "$old_ids" ]]
+
+    state_dir=$(mktemp -d "${CANVAS_BACKUP_DIR:-$home_dir/..}/canvas-upgrade.XXXXXXXX")
+    echo "Upgrade backup and rollback files: $state_dir"
+    sed "s|^CANVAS_VERSION=.*|CANVAS_VERSION=$next_version|; s|^COMPOSE_PROJECT_NAME=.*|COMPOSE_PROJECT_NAME=$new_project|" "$active/.env" > "$next/.env"
+    rollback() {
+        local result=$?
+        trap - EXIT
+        if [[ "$result" -ne 0 ]]; then
+            (cd -- "$next" && docker compose stop) || true
+            mapfile -t containers <<< "$old_ids"
+            if docker start "${containers[@]}" >/dev/null; then
+                echo "Upgrade failed. The previous project was restarted. Backup: $state_dir" >&2
+            else
+                echo "Upgrade failed and the previous project could not restart automatically. Backup: $state_dir" >&2
+            fi
+        fi
+        return "$result"
+    }
+    trap rollback EXIT
+    trap 'exit 130' INT TERM
+    (cd -- "$active" && python3 scripts/backup.py --leave-stopped --project-name "$old_project" "$state_dir/backup")
+    (
+        cd -- "$next"
+        python3 scripts/restore.py --project-name "$new_project" "$state_dir/backup"
+        CANVAS_PACKAGE_VERSION="$next_version" sh scripts/install.sh "${origin#https://}"
+    )
+    [[ "$(curl -fsS --retry 8 --retry-all-errors --retry-delay 2 --max-time 8 "$origin/api/instance" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')" == "$old_id" ]]
+    touch "$next/.canvas-admin"
+    printf '%s\n' "$home_dir" > "$next/.canvas-managed-by"
+    printf '%s\n' "$next" > "$home_dir/.canvas-current.next"
+    mv -f -- "$home_dir/.canvas-current.next" "$home_dir/.canvas-current"
+    echo "Canvas $next_version is active. The prior stopped project and backup are available at $state_dir."
+)
+
+case ${1:-start} in
+    start) start "${2:-}" ;;
+    stop) (installed && cd -- "$active" && docker compose stop) ;;
+    upgrade) upgrade "${2:-}" ;;
+    user-add) operator member create "${2:-}" ;;
+    password-reset) operator member reset "${2:-}" ;;
+    *) echo 'Usage: ./canvas {start [HOSTNAME]|stop|upgrade RELEASE_DIR|user-add USERNAME|password-reset USERNAME}' >&2; exit 2 ;;
+esac

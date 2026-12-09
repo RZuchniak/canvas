@@ -1,0 +1,14 @@
+Embedded font metadata extracted from Excalidraw0.18.1 WOFF2 assets.
+Name IDs: 0 copyright, 7 trademark, 8 manufacturer, 9 designer, 13 license, 14 license URL.
+
+0: Digitized data `2007 Ascender Corporation. All rights reserved.
+
+13: Use of this Liberation font software is subject to the license agreement under which you accepted the Liberation font software.
+
+14: http://www.ascendercorp.com/liberation.html
+
+7: Liberation is a trademark of Red Hat, Inc. registered in U.S. Patent and Trademark Office and certain other jurisdictions.
+
+8: Ascender Corporation
+
+9: Steve Matteson

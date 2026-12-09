@@ -1,0 +1,10 @@
+Canvas application code is licensed under GNU AGPL version 3.0; see LICENSE.
+Dependency licenses apply to their respective components and are not replaced by the application's license.
+
+Excalidraw 0.18.1 is MIT-licensed. Its bundled fonts have separate licenses included with the font assets and in licenses/ where available. Excalidraw source: https://github.com/excalidraw/excalidraw/tree/v0.18.1
+The SpacetimeDB Rust module SDK is Apache-2.0 (upstream crates/bindings/LICENSE refers to licenses/apache2.txt). The TypeScript SDK package metadata declares ISC, but its published 2.12.0 LICENSE.txt contains the SpacetimeDB BSL agreement. Both the declaration and shipped notice are preserved; resolve this discrepancy with upstream before redistribution.
+SpacetimeDB server 2.12.0 uses the Business Source License 1.1 with a single-production-instance additional use grant and a restriction on the defined Database Service. It is not currently an Open Source Initiative open-source license. See licenses/SpacetimeDB-2.12.0.txt.
+This application uses a fixed schema and packages one database instance. This is not a legal assurance for other distribution or scaling models.
+
+Keycloak, PostgreSQL, Caddy, Rust/Node base images and operating-system libraries retain their own licenses. Their images are distributed by their respective publishers and are referenced by Compose/Dockerfile. Preserve their notices when redistributing images.
+Run node scripts/notices.mjs after npm ci and Rust dependency fetch to refresh included source-dependency license inventories. Review the actual built artifacts and container contents before a public binary distribution.

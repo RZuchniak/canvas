@@ -1,0 +1,6 @@
+handle /control/v1/* {
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy {$CANVAS_CONTROL_UPSTREAM:accounts:8096}
+}

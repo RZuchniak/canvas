@@ -1,0 +1,18 @@
+{
+	admin off
+}
+
+import /etc/caddy/Canvas.caddyfile
+
+# Only this listener is routed by the tunnel. The local frontend and auth
+# administration are served separately by the original Compose deployment.
+:8090 {
+	route {
+		header Cache-Control "private, no-store" {
+			defer
+		}
+		@canvas_api path /api/health /api/instance /api/assets/* /api/archives/* /api/operator/security-reports /api/operator/security-reports/* /security/report /v1/ping /v1/identity /v1/identity/websocket-token /v1/database/{$CANVAS_REMOTE_INSTANCE_ID}/*
+		reverse_proxy @canvas_api 127.0.0.1:80
+		respond 404
+	}
+}

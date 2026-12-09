@@ -1,0 +1,29 @@
+services:
+  remote-gateway:
+    image: caddy:2.10.2-alpine
+    environment:
+      CANVAS_SITE: ":80"
+      CANVAS_PUBLIC_URL: ${CANVAS_REMOTE_ORIGIN:?Run the remote sharing setup wizard}
+      CANVAS_FRONTEND_ORIGIN: ${CANVAS_REMOTE_FRONTEND:?Run the remote sharing setup wizard}
+      CANVAS_REMOTE_INSTANCE_ID: ${CANVAS_REMOTE_INSTANCE_ID:?Run the remote sharing setup wizard}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Canvas.caddyfile:ro
+      - ./deploy/remote-sharing.Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [default, remote-sharing]
+    restart: unless-stopped
+    logging: &remote-logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  remote-connector:
+    image: cloudflare/cloudflared:2026.11.2
+    command: [tunnel, --no-autoupdate, run]
+    env_file: ./work/remote-sharing/connector.env
+    networks: [remote-sharing]
+    depends_on: [remote-gateway]
+    restart: unless-stopped
+    logging: *remote-logging
+
+networks:
+  remote-sharing:

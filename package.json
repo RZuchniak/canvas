@@ -1,0 +1,44 @@
+{
+  "name": "canvas",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/prepare-assets.mjs",
+    "prebuild": "node scripts/prepare-assets.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run",
+    "test:integration": "node scripts/integration.mjs",
+    "bindings": "node scripts/spacetime.mjs generate",
+    "setup": "node scripts/setup.mjs",
+    "build:all": "node scripts/build.mjs",
+    "dev:stack": "node scripts/dev.mjs",
+    "pilot": "node scripts/instance-lab.mjs --explore",
+    "pilot:backend": "node scripts/instance-lab.mjs --explore-backend",
+    "publish:local": "node scripts/spacetime.mjs publish",
+    "test:browser": "playwright test",
+    "test:recovery": "node scripts/native-recovery.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "fflate": "^0.8.2",
+    "lucide-react": "^0.468.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "spacetimedb": "2.12.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "prettier": "3.6.2",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.12",
+    "vitest": "^3.2.4"
+  }
+}

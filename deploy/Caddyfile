@@ -1,0 +1,88 @@
+{
+	admin {$CANVAS_CADDY_ADMIN:localhost:2019}
+}
+
+{$CANVAS_SITE::80} {
+	bind {$CANVAS_PROXY_BIND:0.0.0.0}
+	request_body {
+		max_size 11MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+	}
+	route {
+		@shared {
+			path /api/instance /api/assets/* /api/archives/* /api/operator/security-reports /api/operator/security-reports/* /v1/*
+			header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+		}
+		header @shared {
+			Access-Control-Allow-Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+			Access-Control-Allow-Methods "GET, POST, DELETE, OPTIONS"
+			Access-Control-Allow-Headers "Authorization, Content-Type"
+			+Vary Origin
+			defer
+		}
+		@preflight {
+			method OPTIONS
+			path /api/instance /api/assets/* /api/archives/* /api/operator/security-reports /api/operator/security-reports/* /v1/*
+			header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+		}
+		respond @preflight 204
+		@foreign_socket {
+			path_regexp foreign_socket ^/v1/database/[a-z0-9-]+/subscribe$
+			header Origin *
+			not {
+				header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+				header Origin {$CANVAS_PUBLIC_URL:http://localhost:8080}
+			}
+		}
+		respond @foreign_socket "This frontend is not enabled on the Canvas instance" 403
+		handle /healthz {
+			respond "ok" 200
+		}
+		import {$CANVAS_ROUTE_DIR:/etc/caddy/routes}/*.caddy
+		handle /api/organization-auth/* {
+			request_body {
+				max_size 8KB
+			}
+			reverse_proxy organization-auth:8097
+		}
+		handle /auth/* {
+			reverse_proxy auth:8080
+		}
+		@identity {
+			method POST
+			path /v1/identity /v1/identity/websocket-token
+		}
+		handle @identity {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		@reads {
+			method GET
+			path_regexp reads ^/v1/(ping|database/[a-z0-9-]+/(subscribe|schema|identity))$
+		}
+		handle @reads {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		@commands {
+			method POST
+			path_regexp commands ^/v1/database/[a-z0-9-]+/(sql|call/[a-z_]+)$
+		}
+		handle @commands {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		# Publish, delete, environment, logs and control APIs never reach the public network.
+		handle /v1/* {
+			respond "Not found" 404
+		}
+		handle {
+			reverse_proxy {$CANVAS_WEB_UPSTREAM:web:8081}
+		}
+	}
+}
+{$CANVAS_PROXY_HEALTH_SITE::8088} {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+}

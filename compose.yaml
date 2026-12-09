@@ -1,0 +1,193 @@
+name: canvas
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+services:
+  database:
+    image: ${CANVAS_IMAGE_PREFIX:-canvas}-database:${CANVAS_VERSION:-0.1.0}
+    build:
+      context: .
+      target: database
+    environment:
+      CANVAS_DATABASE: ${CANVAS_DATABASE:-canvas}
+    volumes: [database:/state]
+    restart: unless-stopped
+    # Standalone 2.12 handles SIGINT (Ctrl+C) for graceful shutdown.
+    stop_signal: SIGINT
+    stop_grace_period: 120s
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:3000/v1/ping]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging: *logging
+  publish:
+    image: ${CANVAS_IMAGE_PREFIX:-canvas}-database:${CANVAS_VERSION:-0.1.0}
+    build:
+      context: .
+      target: database
+    entrypoint: [/app/publish.sh]
+    environment:
+      CANVAS_DATABASE: ${CANVAS_DATABASE:-canvas}
+      CANVAS_AUTH_ISSUER: ${CANVAS_AUTH_ISSUER:-localhost}
+      CANVAS_AUTH_AUDIENCE: ${CANVAS_AUTH_AUDIENCE:-spacetimedb}
+      CANVAS_INVITE_ONLY: ${CANVAS_INVITE_ONLY:-true}
+    volumes: [database:/state, 'archive-credentials:/worker-credentials']
+    depends_on:
+      database: {condition: service_healthy}
+    restart: 'no'
+    logging: *logging
+  web:
+    image: ${CANVAS_IMAGE_PREFIX:-canvas}-web:${CANVAS_VERSION:-0.1.0}
+    build:
+      context: .
+      target: web
+    environment:
+      CANVAS_SPACETIME_INTERNAL_URI: http://database:3000
+      CANVAS_SPACETIME_URI: ${CANVAS_PUBLIC_URL:-http://localhost:8080}
+      CANVAS_DATABASE: ${CANVAS_DATABASE:-canvas}
+      CANVAS_MAX_UPLOAD_BYTES: ${CANVAS_MAX_UPLOAD_BYTES:-10485760}
+      CANVAS_FRONTEND_ORIGIN: ${CANVAS_FRONTEND_ORIGIN:-}
+      CANVAS_SHARED_OIDC_CLIENT_ID: ${CANVAS_SHARED_OIDC_CLIENT_ID:-}
+      CANVAS_ARCHIVE_DIR: /archives
+      CANVAS_SECURITY_REPORTS_DIR: /security-reports
+      CANVAS_OIDC_ISSUER: ${CANVAS_OIDC_ISSUER:-}
+      CANVAS_OIDC_CLIENT_ID: ${CANVAS_OIDC_CLIENT_ID:-canvas}
+      CANVAS_OIDC_REDIRECT_URI: ${CANVAS_OIDC_REDIRECT_URI:-http://localhost:8080/}
+    volumes: [assets:/assets, 'archives:/archives:ro', 'security-reports:/security-reports']
+    depends_on:
+      publish: {condition: service_completed_successfully}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8081/api/health]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+  archive-worker:
+    image: ${CANVAS_IMAGE_PREFIX:-canvas}-web:${CANVAS_VERSION:-0.1.0}
+    build:
+      context: .
+      target: web
+    command: [--archive-worker]
+    healthcheck:
+      test: [CMD, canvas-companion, --archive-health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    environment:
+      CANVAS_SPACETIME_INTERNAL_URI: http://database:3000
+      CANVAS_DATABASE: ${CANVAS_DATABASE:-canvas}
+      CANVAS_ARCHIVE_DIR: /archives
+      CANVAS_ARCHIVE_TOKEN_FILE: /worker-credentials/identity.json
+      CANVAS_ASSET_DIR: /assets
+    volumes: ['archives:/archives', 'archive-credentials:/worker-credentials:ro', 'assets:/assets']
+    depends_on:
+      publish: {condition: service_completed_successfully}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logging
+  proxy:
+    image: caddy:2.10.2-alpine
+    environment:
+      CANVAS_SITE: ${CANVAS_SITE:-:80}
+      CANVAS_PUBLIC_URL: ${CANVAS_PUBLIC_URL:-http://localhost:8080}
+      CANVAS_FRONTEND_ORIGIN: ${CANVAS_FRONTEND_ORIGIN:-disabled}
+    ports:
+      - ${CANVAS_BIND:-127.0.0.1}:${CANVAS_HTTP_PORT:-8080}:80
+      - ${CANVAS_BIND:-127.0.0.1}:${CANVAS_HTTPS_PORT:-8443}:443
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    depends_on:
+      web: {condition: service_healthy}
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1:8088/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+  auth-db:
+    profiles: [auth]
+    image: postgres:17.6-bookworm
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${CANVAS_AUTH_DB_PASSWORD:?Set CANVAS_AUTH_DB_PASSWORD in .env}
+    volumes: [auth-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U keycloak -d keycloak']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *logging
+  organization-auth:
+    profiles: [local-auth]
+    image: ${CANVAS_IMAGE_PREFIX:-canvas}-organization-auth:${CANVAS_VERSION:-0.1.0}
+    build:
+      context: .
+      target: organization-auth
+    environment:
+      CANVAS_PUBLIC_URL: ${CANVAS_PUBLIC_URL:-http://localhost:8080}
+      CANVAS_FRONTEND_ORIGIN: ${CANVAS_FRONTEND_ORIGIN:-disabled}
+      CANVAS_SHARED_OIDC_CLIENT_ID: ${CANVAS_SHARED_OIDC_CLIENT_ID:-}
+    volumes: [local-accounts:/state]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8097/api/organization-auth/jwks').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+    logging: *logging
+  auth:
+    profiles: [auth]
+    image: quay.io/keycloak/keycloak:26.8.0
+    command: [start, --import-realm]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://auth-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${CANVAS_AUTH_DB_PASSWORD:?Set CANVAS_AUTH_DB_PASSWORD in .env}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${CANVAS_AUTH_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${CANVAS_AUTH_ADMIN_PASSWORD:?Set CANVAS_AUTH_ADMIN_PASSWORD in .env}
+      KC_HTTP_ENABLED: 'true'
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: ${CANVAS_PUBLIC_URL:-http://localhost:8080}/auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: 'true'
+      CANVAS_PUBLIC_URL: ${CANVAS_PUBLIC_URL:-http://localhost:8080}
+    volumes:
+      - ./deploy/canvas-realm.json:/opt/keycloak/data/import/canvas-realm.json:ro
+    depends_on:
+      auth-db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD-SHELL, "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /auth/health/ready HTTP/1.0\r\n\r\n\" >&3; grep -q \"200\" <&3'"]
+      start_period: 90s
+      interval: 20s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+volumes:
+  database:
+  assets:
+  archives:
+  archive-credentials:
+  security-reports:
+  auth-db:
+  local-accounts:
+  proxy-data:
+  proxy-config:

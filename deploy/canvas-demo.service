@@ -1,0 +1,26 @@
+[Unit]
+Description=Canvas interview rehearsal
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=canvas-demo
+Group=canvas-demo
+WorkingDirectory=/opt/canvas-demo/current
+EnvironmentFile=/etc/canvas-demo/environment
+StateDirectory=canvas-demo
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/bin/bash /opt/canvas-demo/current/deploy/demo-stack.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=150
+KillMode=mixed
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
