@@ -4,11 +4,14 @@ import {
   Clock3,
   Folder,
   LayoutTemplate,
-  Search,
   Star,
   Trash2,
-  X,
 } from "lucide-react";
+import {
+  SearchField,
+  readRecent as readRecentIds,
+  rememberRecent,
+} from "./SearchField";
 import type { Board } from "../domain";
 import type { BoardTemplate } from "../templates";
 import { WorkspaceAvatar } from "./WorkspaceSwitcher";
@@ -27,26 +30,10 @@ const GROUPS: Array<[Result["kind"], string]> = [
 ];
 
 // Boards picked from search, newest first, so an empty search can offer
-// them again. Only ids are kept, in this browser.
+// them again.
 const RECENT_KEY = "canvas.search.recent";
-function readRecent(): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-function remember(id: string) {
-  try {
-    localStorage.setItem(
-      RECENT_KEY,
-      JSON.stringify([id, ...readRecent().filter((x) => x !== id)].slice(0, 8)),
-    );
-  } catch {
-    /* Private browsing: nothing to remember. */
-  }
-}
+const readRecent = () => readRecentIds(RECENT_KEY);
+const remember = (id: string) => rememberRecent(RECENT_KEY, id);
 
 function matches(text: string, words: string[]) {
   const value = text.toLowerCase();
@@ -120,15 +107,10 @@ export function GlobalSearch({
     const sections: Array<[string, Result[]]> = [
       ["Recently opened", recent.map(asBoard)],
       ["Starred", starred.map(asBoard)],
-      [
-        recent.length ? "Recently edited" : "Jump back in",
-        edited.map(asBoard),
-      ],
+      [recent.length ? "Recently edited" : "Jump back in", edited.map(asBoard)],
       [
         "Start from a template",
-        templates
-          .slice(0, 3)
-          .map((t) => ({ kind: "template" as const, ...t })),
+        templates.slice(0, 3).map((t) => ({ kind: "template" as const, ...t })),
       ],
     ];
     return sections.filter(([, items]) => items.length);
@@ -191,58 +173,47 @@ export function GlobalSearch({
     if (r.kind === "board") {
       remember(r.board.id);
       onBoard(r.board);
-    }
-    else if (r.kind === "template") onTemplate(r.id);
+    } else if (r.kind === "template") onTemplate(r.id);
     else if (r.kind === "folder") onFolder(r.name);
     else onWorkspace(r.id);
   };
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   let index = -1;
   return (
     <div className="global-search" ref={wrap}>
-      <label className="search-box">
-        <Search size={17} />
-        <input
-          ref={input}
-          role="combobox"
-          aria-expanded={open && results.length > 0}
-          aria-controls="global-search-results"
-          aria-label="Search boards, templates, folders and workspaces"
-          placeholder="Search everything"
-          value={query}
-          onFocus={() => {
+      <SearchField
+        inputRef={input}
+        value={query}
+        onChange={(v) => {
+          setQuery(v);
+          setOpen(true);
+        }}
+        onOpen={() => {
+          if (!open) {
             setRecentIds(readRecent());
             setActive(0);
-            setOpen(true);
-          }}
-          onClick={() => setOpen(true)}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setActive((a) => Math.min(a + 1, results.length - 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === "Enter" && results[active]) {
-              e.preventDefault();
-              choose(results[active]);
-            } else if (e.key === "Escape") {
-              setOpen(false);
-              input.current?.blur();
-            }
-          }}
-        />
-        {query ? (
-          <button aria-label="Clear search" onClick={() => setQuery("")}>
-            <X size={14} />
-          </button>
-        ) : (
-          <kbd>{isMac ? "⌘K" : "Ctrl K"}</kbd>
-        )}
+          }
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, results.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter" && results[active]) {
+            e.preventDefault();
+            choose(results[active]);
+          } else if (e.key === "Escape") {
+            setOpen(false);
+            input.current?.blur();
+          }
+        }}
+        placeholder="Search everything"
+        label="Search boards, templates, folders and workspaces"
+        listId="global-search-results"
+        expanded={open && results.length > 0}
+      >
         <span className="search-divider" aria-hidden="true" />
         <button
           className="sort-toggle"
@@ -270,7 +241,7 @@ export function GlobalSearch({
             className={`sort-icon${sort === "title" ? " is-on" : ""}`}
           />
         </button>
-      </label>
+      </SearchField>
       {open && (words.length > 0 || results.length > 0) && (
         <div
           className={`dropdown search-results ${words.length ? "" : "is-suggestions"}`}

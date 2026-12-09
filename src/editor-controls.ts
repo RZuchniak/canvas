@@ -1,3 +1,4 @@
+import { installContextSubmenus } from "./context-menu";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type {
   AppState,
@@ -287,6 +288,7 @@ export function installEditorControls(
   root.addEventListener("contextmenu", contextmenu, true);
   window.addEventListener("keydown", forgetMenu, true);
   place();
+  const stopSubmenus = installContextSubmenus(root);
   // Excalidraw 0.18.1 has no shortcut-label override. Keep its rendered hints
   // and accessible shortcuts aligned with our adapter, including after remounts.
   const hints = () => {
@@ -330,6 +332,7 @@ export function installEditorControls(
   return () => {
     stop();
     paneWatch.disconnect();
+    stopSubmenus();
     paneSize.disconnect();
     cancelAnimationFrame(placing);
     window.removeEventListener("resize", resize);

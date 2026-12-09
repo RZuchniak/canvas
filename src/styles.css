@@ -11857,3 +11857,71 @@ body:has(.editor-shell) .toaster {
     animation: none;
   }
 }
+
+/* Right-click menu: Delete stays red on hover, and long groups fold into submenus. */
+.canvas-area .excalidraw .context-menu-item.dangerous:hover .context-menu-item__label,
+.canvas-area .excalidraw .context-menu-item.dangerous .context-menu-item__label {
+  color: #e03131;
+}
+.canvas-area .excalidraw .context-menu .cm-hidden {
+  display: none;
+}
+.canvas-area .excalidraw .cm-sub {
+  position: relative;
+}
+.canvas-area .excalidraw .cm-sub-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.canvas-area .excalidraw .cm-sub-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.canvas-area .excalidraw .cm-sub.is-open > .cm-sub-trigger {
+  background: rgb(105 101 219 / 10%);
+  color: var(--ink);
+}
+.canvas-area .excalidraw .context-menu.cm-submenu {
+  position: fixed;
+  z-index: 20;
+  margin: 0;
+  min-width: 220px;
+  display: none;
+}
+.canvas-area .excalidraw .context-menu.cm-submenu.is-open {
+  display: block;
+  animation: pop-in 0.14s var(--ease-pop) both;
+  transform-origin: top left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-area .excalidraw .context-menu.cm-submenu.is-open {
+    animation: none;
+  }
+}
+
+/* Board search matches the home search: no ring on focus, just white with a soft lift. */
+.editor-header .board-search .search-box:focus-within {
+  background: #fff;
+  border-color: var(--line);
+  box-shadow: 0 6px 20px -10px rgb(30 30 60 / 22%);
+}
+.editor-header .board-search .search-box input:focus {
+  border-color: transparent !important;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Sidebar Create board: taller, rounder, sized to its label. */
+.sidebar-new {
+  align-self: flex-start;
+  width: fit-content;
+  min-height: 46px;
+  padding: 0 18px 0 9px;
+  border-radius: 14px;
+}
+.sidebar-new .new-board-glyph {
+  border-radius: 9px;
+}

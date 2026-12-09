@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Frame, Search, Shapes, Square, Type, X } from "lucide-react";
+import { Frame, Shapes, Square, Type } from "lucide-react";
+import { SearchField, readRecent, rememberRecent } from "./SearchField";
 import type { LibraryItem, LibraryItems } from "@excalidraw/excalidraw/types";
 import {
   loadIndex,
@@ -26,8 +27,14 @@ const KIND: Record<string, string> = {
   image: "Image",
 };
 
+// Things found on boards with this search, so an empty search can offer them.
+const RECENT_KEY = "canvas.board-search.recent";
+
 const firstLine = (t: string) =>
-  t.split("\n").find((l) => l.trim())?.trim() ?? "";
+  t
+    .split("\n")
+    .find((l) => l.trim())
+    ?.trim() ?? "";
 
 function Thumb({ item }: { item: LibraryItem }) {
   const [svg, setSvg] = useState("");
@@ -89,8 +96,8 @@ export function BoardSearch({
     );
   };
 
-  const hits = useMemo<Hit[]>(() => {
-    if (!words.length) return [];
+  // Everything on the board that search can find, with a readable name.
+  const entries = useMemo(() => {
     const live = elements.filter((e) => !e.isDeleted);
     const byId = new Map(live.map((e) => [e.id, e]));
     const labels = new Map<string, string>();
@@ -98,7 +105,7 @@ export function BoardSearch({
       if (e.containerId && byId.has(e.containerId) && e.text)
         labels.set(e.containerId, firstLine(e.text));
     let frameNo = 0;
-    const objects: Hit[] = [];
+    const list: Array<Extract<Hit, { kind: "object" }> & { text: string }> = [];
     for (const e of live) {
       if (e.containerId && byId.has(e.containerId)) continue;
       const isFrame = e.type === "frame" || e.type === "magicframe";
@@ -109,44 +116,88 @@ export function BoardSearch({
           ? firstLine(e.text || "")
           : labels.get(e.id) || "";
       const kind = KIND[e.type] || e.type;
-      if (!has(`${label} ${kind}`)) continue;
       const frame = e.frameId ? byId.get(e.frameId) : null;
-      objects.push({
+      list.push({
         kind: "object",
         el: e,
         label: label || kind,
-        detail: frame
-          ? `${kind} in ${frame.name?.trim() || "a frame"}`
-          : kind,
+        detail: frame ? `${kind} in ${frame.name?.trim() || "a frame"}` : kind,
+        text: `${label} ${kind}`,
       });
     }
-    objects.sort(
-      (a, b) =>
-        Number(b.kind === "object" && b.el.type === "frame") -
-        Number(a.kind === "object" && a.el.type === "frame"),
-    );
-    const shapes: Hit[] = [];
-    const seen = new Set<string>();
-    const sources: Array<{ name: string; items: LibraryItems }> = [
-      { name: "Your shapes", items: personal },
-      ...library.map(({ c, items }) => ({ name: c.name, items })),
+    return list;
+  }, [elements]);
+
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  // Before anything is typed: what was found lately, the board's frames,
+  // and shapes to add.
+  const sections = useMemo<Array<[string, Hit[]]>>(() => {
+    if (words.length) {
+      const objects = entries
+        .filter((h) => has(h.text))
+        .sort(
+          (a, b) =>
+            Number(b.el.type === "frame") - Number(a.el.type === "frame"),
+        )
+        .slice(0, 8);
+      const shapes: Hit[] = [];
+      const seen = new Set<string>();
+      const sources: Array<{ name: string; items: LibraryItems }> = [
+        { name: "Your shapes", items: personal },
+        ...library.map(({ c, items }) => ({ name: c.name, items })),
+      ];
+      for (const { name, items } of sources)
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          if (!has(`${item.name || ""} ${shapeName(item.name, "")} ${name}`))
+            continue;
+          seen.add(item.id);
+          shapes.push({
+            kind: "shape",
+            item,
+            label: shapeName(item.name, "Shape"),
+            detail: name,
+          });
+        }
+      return [
+        ["On this board", objects],
+        ["Library", shapes.slice(0, 12)],
+      ];
+    }
+    const byId = new Map(entries.map((h) => [h.el.id, h]));
+    const recent = recentIds
+      .map((id) => byId.get(id))
+      .filter((h): h is (typeof entries)[number] => !!h)
+      .slice(0, 4);
+    const taken = new Set(recent.map((h) => h.el.id));
+    const frames = entries
+      .filter((h) => h.el.type === "frame" && !taken.has(h.el.id))
+      .slice(0, recent.length ? 3 : 5);
+    const source = personal.length
+      ? { name: "Your shapes", items: personal }
+      : library[0]
+        ? { name: library[0].c.name, items: library[0].items }
+        : null;
+    const shapes: Hit[] =
+      editable && source
+        ? source.items.slice(0, 6).map((item) => ({
+            kind: "shape" as const,
+            item,
+            label: shapeName(item.name, "Shape"),
+            detail: source.name,
+          }))
+        : [];
+    return [
+      ["Recently found", recent],
+      ["Frames", frames],
+      [
+        source?.name === "Your shapes" ? "Your shapes" : "Shapes to add",
+        shapes,
+      ],
     ];
-    for (const { name, items } of sources)
-      for (const item of items) {
-        if (seen.has(item.id)) continue;
-        if (!has(`${item.name || ""} ${shapeName(item.name, "")} ${name}`))
-          continue;
-        seen.add(item.id);
-        shapes.push({
-          kind: "shape",
-          item,
-          label: shapeName(item.name, "Shape"),
-          detail: name,
-        });
-      }
-    return [...objects.slice(0, 8), ...shapes.slice(0, 12)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, elements, personal, library]);
+  }, [query, entries, personal, library, recentIds, editable]);
+  const hits = useMemo(() => sections.flatMap(([, list]) => list), [sections]);
 
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
@@ -173,6 +224,7 @@ export function BoardSearch({
 
   const choose = (h: Hit) => {
     if (h.kind === "object") {
+      rememberRecent(RECENT_KEY, h.el.id, 12);
       setOpen(false);
       input.current?.blur();
       onFocusElement(h.el);
@@ -180,65 +232,50 @@ export function BoardSearch({
       onInsert(h.item);
     }
   };
-  const objects = hits.filter((h) => h.kind === "object");
-  const shapes = hits.filter((h) => h.kind === "shape");
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const openSearch = () => {
+    if (!open) {
+      setRecentIds(readRecent(RECENT_KEY));
+      setActive(0);
+    }
+    setOpen(true);
+    warm();
+  };
 
   return (
     <div className="board-search global-search" ref={wrap}>
-      <label className="search-box">
-        <Search size={16} />
-        <input
-          ref={input}
-          role="combobox"
-          aria-expanded={open && !!words.length}
-          aria-controls="board-search-results"
-          aria-label="Search this board and the shape library"
-          placeholder="Search board and shapes"
-          value={query}
-          onFocus={() => {
-            setOpen(true);
-            warm();
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setActive((a) => Math.min(a + 1, hits.length - 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === "Enter" && hits[active]) {
-              e.preventDefault();
-              choose(hits[active]);
-            } else if (e.key === "Escape") {
-              setOpen(false);
-              input.current?.blur();
-            }
-          }}
-        />
-        {query ? (
-          <button
-            aria-label="Clear search"
-            onClick={(e) => {
-              e.preventDefault();
-              setQuery("");
-              input.current?.focus();
-            }}
-          >
-            <X size={14} />
-          </button>
-        ) : (
-          <kbd>{isMac ? "⌘K" : "Ctrl K"}</kbd>
-        )}
-      </label>
-      {open && words.length > 0 && (
+      <SearchField
+        inputRef={input}
+        iconSize={16}
+        value={query}
+        onChange={(v) => {
+          setQuery(v);
+          setOpen(true);
+        }}
+        onOpen={openSearch}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, hits.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter" && hits[active]) {
+            e.preventDefault();
+            choose(hits[active]);
+          } else if (e.key === "Escape") {
+            setOpen(false);
+            input.current?.blur();
+          }
+        }}
+        placeholder="Search board and shapes"
+        label="Search this board and the shape library"
+        listId="board-search-results"
+        expanded={open && hits.length > 0}
+      />
+      {open && (words.length > 0 || hits.length > 0) && (
         <div
-          className="dropdown search-results board-search-results"
+          className={`dropdown search-results board-search-results ${words.length ? "" : "is-suggestions"}`}
           id="board-search-results"
           role="listbox"
         >
@@ -247,67 +284,71 @@ export function BoardSearch({
               Nothing on this board or in the library matches “{query.trim()}”.
             </p>
           )}
-          {objects.length > 0 && (
-            <div>
-              <div className="dropdown-label">On this board</div>
-              {objects.map((h) => {
-                const i = hits.indexOf(h);
-                const el = h.kind === "object" ? h.el : null;
-                const Icon =
-                  el?.type === "frame" || el?.type === "magicframe"
-                    ? Frame
-                    : el?.type === "text"
-                      ? Type
-                      : Square;
-                return (
-                  <button
-                    key={el?.id}
-                    role="option"
-                    aria-selected={i === active}
-                    className={`search-result${i === active ? " active" : ""}`}
-                    onPointerEnter={() => setActive(i)}
-                    onClick={() => choose(h)}
-                  >
-                    <Icon size={16} />
-                    <span>
-                      {h.label}
-                      <small>{h.detail}</small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {shapes.length > 0 && (
-            <div>
-              <div className="dropdown-label">
-                <Shapes size={13} /> Library
-                {!editable && <em> · view only</em>}
-              </div>
-              <div className="board-search-shapes">
-                {shapes.map((h) => {
+          {sections.map(([label, list]) => {
+            if (!list.length) return null;
+            if (list[0].kind === "shape")
+              return (
+                <div key={label}>
+                  <div className="dropdown-label">
+                    <Shapes size={13} /> {label}
+                    {!editable && <em> · view only</em>}
+                  </div>
+                  <div className="board-search-shapes">
+                    {list.map((h) => {
+                      const i = hits.indexOf(h);
+                      if (h.kind !== "shape") return null;
+                      return (
+                        <button
+                          key={h.item.id}
+                          role="option"
+                          aria-selected={i === active}
+                          disabled={!editable}
+                          className={`board-search-shape${i === active ? " active" : ""}`}
+                          title={`${h.label} · ${h.detail}${editable ? " · click to add" : ""}`}
+                          aria-label={`Add ${h.label} from ${h.detail}`}
+                          onPointerEnter={() => setActive(i)}
+                          onClick={() => choose(h)}
+                        >
+                          <Thumb item={h.item} />
+                          <span>{h.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            return (
+              <div key={label}>
+                <div className="dropdown-label">{label}</div>
+                {list.map((h) => {
                   const i = hits.indexOf(h);
-                  if (h.kind !== "shape") return null;
+                  const el = h.kind === "object" ? h.el : null;
+                  const Icon =
+                    el?.type === "frame" || el?.type === "magicframe"
+                      ? Frame
+                      : el?.type === "text"
+                        ? Type
+                        : Square;
                   return (
                     <button
-                      key={h.item.id}
+                      key={el?.id}
                       role="option"
                       aria-selected={i === active}
-                      disabled={!editable}
-                      className={`board-search-shape${i === active ? " active" : ""}`}
-                      title={`${h.label} · ${h.detail}${editable ? " · click to add" : ""}`}
-                      aria-label={`Add ${h.label} from ${h.detail}`}
+                      className={`search-result${i === active ? " active" : ""}`}
                       onPointerEnter={() => setActive(i)}
                       onClick={() => choose(h)}
                     >
-                      <Thumb item={h.item} />
-                      <span>{h.label}</span>
+                      <Icon size={16} />
+                      <span>
+                        {h.label}
+                        <small>{h.detail}</small>
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          )}
+            );
+          })}
         </div>
       )}
     </div>
