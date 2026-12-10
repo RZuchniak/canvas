@@ -167,7 +167,7 @@ export function InstanceConnectionGuide({
   /** Skip the setup guide and ask for the server address straight away. */
   startAtAddress?: boolean;
   connect: CanvasActions["connectInstance"];
-  onConnected: () => void;
+  onConnected: (origin: string) => void;
   onClose: () => void;
 }) {
   const [step, setStep] = useState<"guide" | "address">(
@@ -256,7 +256,7 @@ export function InstanceConnectionGuide({
                 origin,
                 setup?.origin === origin ? setup.id : undefined,
               );
-              onConnected();
+              onConnected(origin);
             } catch (failure) {
               setError(
                 failure instanceof Error ? failure.message : String(failure),

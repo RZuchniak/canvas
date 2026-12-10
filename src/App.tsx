@@ -1581,7 +1581,11 @@ export function App({
           setup={instanceSetup}
           startAtAddress={serverAddressOpen}
           connect={actions.connectInstance}
-          onConnected={() => {
+          onConnected={(origin) => {
+            // Connected, possibly with no access yet: open the empty dashboard so
+            // the identity can be copied, as when a saved instance is chosen.
+            rememberBrowsing(origin);
+            setBrowsing(origin);
             setServerAddressOpen(false);
             if (accountOpen === "account" && !state.displayName)
               setAccountOpen("after-profile");
