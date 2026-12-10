@@ -52,8 +52,6 @@ The [managed remote sharing pilot](docs/remote-sharing.md) adds an opt-in setup 
 
 Use the [independent shared frontend deployment](docs/self-hosting.md#run-the-shared-frontend-independently) to serve the frontend and Canvas accounts separately from organization board servers.
 
-The [interview rehearsal](docs/interview-demo.md) covers the private VPS setup, Canvas accounts, AI starter boards, and a two-browser walkthrough.
-
 ## Print frames or save a PDF
 
 Add frames around the material you want to share, then open **Board menu → Print frames / PDF**. Choose the frames and click **Prepare preview**, then **Print / Save PDF** to open your browser's print dialog. Each selected frame fits one landscape page, in board order. Images are embedded after authenticated loading; an image-loading failure blocks the preview so it can be retried. Viewers can export boards they can access. Prepare the preview again to include later edits.

@@ -32,7 +32,7 @@ The optimized before/after builds ran on the same loopback runtime. Times are p9
 
 The single-view workload confirms that an installation-wide scan is no longer needed on successful writes. When subscribing to all 19 board views, the quota-off phase still had a 1.12 s p95 after the change, so the quota is insufficient to explain the remaining latency. These are short sequential phases on Windows loopback with one Node SDK process and Linux-built optimized WASM. They exclude browser rendering, the editor's other subscriptions, and network delay. To reproduce, set `CANVAS_LOAD_WASM` to the module path and run `node scripts/subscription-load.mjs`. Add `--board-views` for the 19-view run.
 
-## December 9 interview design review
+## December 9 design review
 
 ### Agent-assisted package installation
 
@@ -80,7 +80,7 @@ The enable/disable comparison points to the installation-wide content count as a
 - Cloudflare resolves `canvas.robertzuchniak.com` to the existing VPS. Caddy obtained a Let's Encrypt certificate, redirected HTTP to HTTPS, and passed the public instance-ID and WebSocket checks. The root domain kept its prior DNS answer. The private gateway and its upstream services still listen on loopback.
 - Chromium reached the public origin in two isolated profiles on one client machine. A disposable member created and shared a board, the invited editor saved an edit, both profiles saw the copy after reload, and the open guest board lost access on revocation. The test archived its board and blocked its temporary member. The public gateway also rejected a foreign WebSocket origin and kept the database log route private.
 - The deployed dashboard was checked in Chromium at 1440, 390, and 320 px. The check covered larger navigation and card text, long board titles, search, favorites, and board options without horizontal page overflow. The release kept the instance ID and recorded facilitator enrollment. The production build, all 32 frontend unit tests, and the public sharing rehearsal passed.
-- The VPS uses browser-issued board identities, a setup code for Canvas account registration, and sample AI output. Public sign-in through an OIDC provider and collaboration from a second physical network still need verification. [Public rehearsal steps](interview-demo.md#public-rehearsal-acceptance)
+- The VPS uses browser-issued board identities, a setup code for Canvas account registration, and sample AI output. Public sign-in through an OIDC provider and collaboration from a second physical network still need verification.
 
 ## December 6 identity, workshops, and off-host restore
 
@@ -88,7 +88,7 @@ The enable/disable comparison points to the installation-wide content count as a
 - Direct SQL and live browser subscriptions verified that open rounds expose only the caller’s ballot and closed rounds expose counts without voter identities. An outsider could read neither view. Chromium verified selecting a saved note, editing and copying the workshop recap, and opening its link with and without existing access. The full reducer integration suite passed on an isolated SpacetimeDB 2.12.0 database. The production build and all 32 frontend unit tests passed.
 - The private VPS upgrade used a stopped backup and preserved the instance ID and existing board records. Its deployed module answered the aggregate voting query. The VPS continues to use the existing SSH-forwarded URL and browser identities.
 - A separate VPS service with synthetic data was stopped cleanly, and its checksummed backup was transferred to a fresh CanvasLab directory on a different physical machine. Restore preserved the instance ID, owner and editor credentials, existing board access, outside denial, the saved scene, and the exact image checksum. A new edit succeeded after recovery. Revocation then blocked that editor’s writes and image access. This off-host test exercised the native stack and browser-issued identities.
-- The [hosting check](../scripts/verify-hosting.mjs) passed certificate validation using the lab CA, the live WebSocket handshake, and HTTPS OIDC discovery and signing-key retrieval. A separate run passed the browser API preflight and WebSocket handshake for a different frontend origin. Public DNS and certificate issuance passed on December 8. Login and collaboration across two independent client networks and restoring Keycloak alongside Canvas still need verification. [Public rehearsal steps](interview-demo.md#public-rehearsal-acceptance)
+- The [hosting check](../scripts/verify-hosting.mjs) passed certificate validation using the lab CA, the live WebSocket handshake, and HTTPS OIDC discovery and signing-key retrieval. A separate run passed the browser API preflight and WebSocket handshake for a different frontend origin. Public DNS and certificate issuance passed on December 8. Login and collaboration across two independent client networks and restoring Keycloak alongside Canvas still need verification.
 
 ## Independent shared deployment
 
@@ -115,7 +115,7 @@ The enable/disable comparison points to the installation-wide content count as a
 - Two isolated Chromium profiles passed owner enrollment, setup-code rejection and registration, sign-in, a saved instance connection, sample AI preview and board creation. The guest could read the board after accepting an editor invitation, made an edit that the owner could read, and lost access after revocation. Reload and a Canvas service restart preserved the edit, board and backend identity.
 - The rehearsal surfaced a startup race between automatic and explicit instance connection. An explicit connection completed while runtime config was pending. A fresh same-origin browser also connected automatically. Existing saved connection targets and legacy invites retain their paths.
 - A separate browser test on the rebuilt frontend connected to two real WSL lab backends, saved both addresses, metered a demo preview, persisted its board on the chosen instance, and switched to the other instance with an independent board list.
-- The frontend production build, all 31 frontend tests, the Rust WASM build, account and simulated tunnel service tests, and default Caddy config validation passed. The VPS test used one client machine, two browser profiles and sample inference. A second physical computer, public TLS, live Workers AI, and OIDC were outside this rehearsal. [Rehearsal runbook](interview-demo.md)
+- The frontend production build, all 31 frontend tests, the Rust WASM build, account and simulated tunnel service tests, and default Caddy config validation passed. The VPS test used one client machine, two browser profiles and sample inference. A second physical computer, public TLS, live Workers AI, and OIDC were outside this rehearsal.
 
 ## December 6 Canvas account and inference pilot
 

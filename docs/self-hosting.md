@@ -72,7 +72,7 @@ node scripts/verify-hosting.mjs https://canvas.example.org INSTANCE_ID
 node scripts/verify-hosting.mjs https://canvas.example.org INSTANCE_ID https://app.example.org
 ```
 
-It checks trusted HTTPS, the instance ID, browser API permissions for a separate frontend, the live WebSocket handshake, and OIDC discovery when configured. Then rehearse a real sign-in and invitation from both networks. [Interview acceptance steps](interview-demo.md#public-rehearsal-acceptance)
+It checks trusted HTTPS, the instance ID, browser API permissions for a separate frontend, the live WebSocket handshake, and OIDC discovery when configured. Then rehearse a real sign-in and invitation from both networks.
 
 ## Shared frontend account login
 

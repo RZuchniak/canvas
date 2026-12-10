@@ -1,5 +1,5 @@
 [Unit]
-Description=Canvas interview rehearsal
+Description=Canvas demo
 After=network-online.target
 Wants=network-online.target
 

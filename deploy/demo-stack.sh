@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entry point for the VPS interview rehearsal. Run as the dedicated service user.
+# Entry point for the VPS demo. Run as the dedicated service user.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."

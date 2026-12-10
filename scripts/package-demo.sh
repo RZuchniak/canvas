@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 module=${1:-work/target/wasm32-unknown-unknown/debug/canvas_module.wasm}
-web_image=${2:-canvas-interview-web:working}
+web_image=${2:-canvas-demo-web:working}
 database_image=${3:-canvas-database:0.1.0}
 [ -f "$module" ] && [ -f dist/index.html ] || {
     echo 'Build the frontend and WASM before packaging.' >&2
@@ -38,7 +38,7 @@ cp deploy/database-start.sh deploy/publish.sh deploy/admin-account.sh deploy/dem
 cp deploy/routes/accounts.caddy "$stage/deploy/routes/"
 cp scripts/control-plane.mjs "$stage/scripts/"
 cp LICENSE NOTICE "$stage/"
-bundle=work/canvas-interview-linux-amd64.tar.gz
+bundle=work/canvas-demo-linux-amd64.tar.gz
 tar -czf "$bundle.tmp" -C "$stage" .
 mv "$bundle.tmp" "$bundle"
 sha256sum "$bundle"
