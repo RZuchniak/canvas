@@ -76,6 +76,11 @@ const DebugAccess =
     ? lazy(() => import("./mock/DebugAccess"))
     : null;
 
+// An organization link gives read access to every board that is not archived,
+// including private ones. Hidden until it can be scoped to chosen boards. The
+// Rust reducers and the redeem flow are unchanged.
+const SHOW_ORGANIZATION_SHARING = false;
+
 export function Modal({
   title,
   children,
@@ -834,14 +839,16 @@ export function App({
                     }}
                   />
                   <div className="top-actions">
-                    {state.admission?.admin && state.organizationAvailable && (
-                      <button
-                        className="button"
-                        onClick={() => setOrganizationSharing(true)}
-                      >
-                        Share organization
-                      </button>
-                    )}
+                    {SHOW_ORGANIZATION_SHARING &&
+                      state.admission?.admin &&
+                      state.organizationAvailable && (
+                        <button
+                          className="button"
+                          onClick={() => setOrganizationSharing(true)}
+                        >
+                          Share organization
+                        </button>
+                      )}
                     {account.capability && (
                       <button
                         className="button"
