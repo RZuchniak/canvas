@@ -375,7 +375,8 @@ export function App({
   const [settings, setSettings] = useState(false);
   const [backendSetupOpen, setBackendSetupOpen] = useState(false);
   const showConnectionGuide =
-    state.invitationEntry !== undefined && (!!instanceSetup || connectionGuideOpen);
+    state.invitationEntry !== undefined &&
+    (!!instanceSetup || connectionGuideOpen);
   const knownSetup =
     instanceSetup &&
     knownInstances.some(
@@ -496,10 +497,10 @@ export function App({
   });
   const board = state.boards.find((b) => b.id === state.selectedBoardId);
   const showLanding =
-    !board && (
-      !state.displayName || state.status !== "online" ||
-      (!!state.invitationEntry && !hasInstanceAccess)
-    );
+    !board &&
+    (!state.displayName ||
+      state.status !== "online" ||
+      (!!state.invitationEntry && !hasInstanceAccess));
   const organizationScope =
     state.organizationMember && !state.selectedWorkspaceId;
   const canCreateBoards =
@@ -560,7 +561,7 @@ export function App({
     );
   const homeLabel =
     currentWorkspace?.name ||
-    (state.organizationMember ? "Organization boards" : "My server boards");
+    (state.organizationMember ? "Organization boards" : "Home");
   const loadingBoards = state.status !== "online" || !settled;
   const overviewCount = workspaceBoards.filter(
     (b) => !b.archived && b.folder !== "Templates",
@@ -713,12 +714,16 @@ export function App({
                       : undefined
                   }
                 />
-                <WorkspaceSwitcher
-                  state={state}
-                  actions={actions}
-                  onManage={() => setWorkspaceSettings(true)}
-                  onSwitched={() => setTab("All boards")}
-                />
+                {/* Team workspaces are optional: with none, there is nothing to
+                    switch between, and Profile and settings still opens them. */}
+                {state.workspaces.length > 0 && (
+                  <WorkspaceSwitcher
+                    state={state}
+                    actions={actions}
+                    onManage={() => setWorkspaceSettings(true)}
+                    onSwitched={() => setTab("All boards")}
+                  />
+                )}
                 {canCreateBoards && (
                   <button className="sidebar-new" onClick={openNewBoard}>
                     <NewBoardGlyph />
@@ -808,9 +813,7 @@ export function App({
                     workspaces={state.workspaces}
                     homeSeed={state.identity}
                     homeName={
-                      state.organizationMember
-                        ? "Organization boards"
-                        : "My server boards"
+                      state.organizationMember ? "Organization boards" : "Home"
                     }
                     onBoard={(b) => {
                       if (
@@ -1385,6 +1388,10 @@ export function App({
             state={state}
             actions={actions}
             onGuide={openConnectionGuide}
+            onWorkspaces={() => {
+              setSettings(false);
+              setWorkspaceSettings(true);
+            }}
             onAccount={
               account.capability ? () => setAccountOpen("account") : undefined
             }
@@ -1399,7 +1406,10 @@ export function App({
           landing={showLanding}
           loading={showLanding && !settled}
           behindDialog={
-            !!invitation || showAccount || showConnectionGuide || backendSetupOpen
+            !!invitation ||
+            showAccount ||
+            showConnectionGuide ||
+            backendSetupOpen
           }
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}

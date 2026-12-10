@@ -6,6 +6,7 @@ import {
   LogOut,
   RefreshCw,
   Unplug,
+  Users,
   Wallet,
 } from "lucide-react";
 import { Modal, initial } from "../App";
@@ -27,12 +28,14 @@ export function ProfileDialog({
   state,
   actions,
   onGuide,
+  onWorkspaces,
   onAccount,
   onClose,
 }: {
   state: CanvasState;
   actions: CanvasActions;
   onGuide(): void;
+  onWorkspaces?: () => void;
   onAccount?: () => void;
   onClose(): void;
 }) {
@@ -274,6 +277,21 @@ export function ProfileDialog({
           </div>
         )}
       </section>
+
+      {onWorkspaces && (
+        <section className="profile-section">
+          <h3>Workspaces</h3>
+          <div className="profile-links">
+            <button className="profile-link" onClick={onWorkspaces}>
+              <Users size={17} />
+              <span>
+                Workspaces and members
+                <small>Team workspaces, invitations and server settings</small>
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {(state.authEnabled || onAccount) && (
         <section className="profile-section">

@@ -147,7 +147,7 @@ export function WorkspaceSwitcher({
   const trigger = useRef<HTMLButtonElement>(null);
   const homeName = state.organizationMember
     ? "Organization boards"
-    : "My server boards";
+    : "My boards";
   const options = [
     {
       id: "",

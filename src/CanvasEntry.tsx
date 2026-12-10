@@ -1,8 +1,33 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import type { ConnectedInstance } from "./connected-instances";
 
-const LocalCanvas = lazy(() => import("./components/LocalCanvas"));
-const SharedCanvas = lazy(() => import("./App"));
+// A tab opened before a deploy asks for files that no longer exist. Rather than
+// leaving a blank page, reload once to pick up the current build.
+const reloadKey = "canvas.chunk-reload";
+function lazyScreen<C extends ComponentType<any>>(
+  load: () => Promise<{ default: C }>,
+) {
+  return lazy<C>(async () => {
+    try {
+      const screen = await load();
+      sessionStorage.removeItem(reloadKey);
+      return screen;
+    } catch (error) {
+      let retried = true;
+      try {
+        retried = sessionStorage.getItem(reloadKey) === "1";
+        if (!retried) sessionStorage.setItem(reloadKey, "1");
+      } catch {
+        /* storage unavailable: fall through to the error */
+      }
+      if (retried) throw error;
+      location.reload();
+      return new Promise<{ default: C }>(() => {});
+    }
+  });
+}
+const LocalCanvas = lazyScreen(() => import("./components/LocalCanvas"));
+const SharedCanvas = lazyScreen(() => import("./App"));
 const pendingCopyKey = "canvas.pending-local-copy";
 
 function pendingCopy() {
