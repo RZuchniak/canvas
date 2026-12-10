@@ -68,7 +68,7 @@ import type { Board, CanvasState as DomainState } from "./domain";
 import { parseInstanceInvite, parseInstanceSetup } from "./instances";
 import "./styles.css";
 import { Toaster } from "./components/Toaster";
-import { useMessageToast } from "./toast";
+import { toast, useMessageToast } from "./toast";
 
 // Preview-only switch for the sign-up gate states (see mock/DebugAccess.tsx).
 const DebugAccess =
@@ -437,12 +437,48 @@ export function App({
       setBusy(false);
     }
   };
+  // After connecting to a saved instance, check once that this browser can see
+  // something there. On an invitation-only frontend an identity with no boards
+  // is sent back to the join screen, which otherwise looks like a failed connect.
+  const [accessCheck, setAccessCheck] = useState<ConnectedInstance | null>(
+    null,
+  );
   const openSavedInstance = (instance: ConnectedInstance) =>
     void run(async () => {
       await actions.connectInstance(instance.origin, instance.id);
       setTab("All boards");
       setMenu(null);
+      setAccessCheck(instance);
     });
+  useEffect(() => {
+    if (
+      !accessCheck ||
+      state.instance?.origin !== accessCheck.origin ||
+      state.status !== "online" ||
+      !state.admission
+    )
+      return;
+    // Give the boards a moment to arrive before deciding there are none.
+    const timer = setTimeout(() => {
+      if (state.invitationEntry && !hasInstanceAccess) {
+        const host = new URL(accessCheck.origin).host;
+        toast({
+          tone: "info",
+          duration: 10_000,
+          message: `Connected to ${host}, but this browser has no boards there yet. Open an invitation link from the host to get access.`,
+        });
+      }
+      setAccessCheck(null);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [
+    accessCheck,
+    state.instance,
+    state.status,
+    state.admission,
+    state.invitationEntry,
+    hasInstanceAccess,
+  ]);
   const requested = useRef<ConnectedInstance | null>(null);
   useEffect(() => {
     if (requestedInstance && requested.current !== requestedInstance) {
