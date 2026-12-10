@@ -19,6 +19,7 @@ export function InvitationPaste({
 }: {
   onInvitation: (value: string) => void;
 }) {
+  const linkInput = useId();
   const [invitation, setInvitation] = useState("");
   const [error, setError] = useState("");
   return (
@@ -36,10 +37,11 @@ export function InvitationPaste({
         }
       }}
     >
-      <label className="field">
-        Invitation link
+      <div className="field">
+        <label htmlFor={linkInput}>Invitation link</label>
         <span className="input-row">
           <input
+            id={linkInput}
             type="url"
             value={invitation}
             required
@@ -49,11 +51,15 @@ export function InvitationPaste({
               setError("");
             }}
           />
-          <button className="button primary" disabled={!invitation.trim()}>
+          <button
+            className="button primary"
+            type="submit"
+            disabled={!invitation.trim()}
+          >
             Open invitation
           </button>
         </span>
-      </label>
+      </div>
       {error && (
         <p className="inline-error" role="alert">
           {error}
@@ -238,6 +244,7 @@ export function ConnectionDialog({
   settings,
   onGuide,
   onLocal,
+  onLocalWorkspace,
   remembered = [],
   onSelectInstance,
   onAccount,
@@ -252,6 +259,7 @@ export function ConnectionDialog({
   settings: boolean;
   onGuide: () => void;
   onLocal?: () => void;
+  onLocalWorkspace?: () => void;
   remembered?: ConnectedInstance[];
   onSelectInstance?: (instance: ConnectedInstance) => void;
   onAccount?: () => void;
@@ -262,9 +270,13 @@ export function ConnectionDialog({
   behindDialog?: boolean;
   onInvitation?: (value: string) => void;
 }) {
-  const online = state.status === "online" &&
-    (!state.invitationEntry || !!state.admission?.admitted ||
-      state.boards.length > 0 || state.workspaces.length > 0 || state.organizationMember);
+  const online =
+    state.status === "online" &&
+    (!state.invitationEntry ||
+      !!state.admission?.admitted ||
+      state.boards.length > 0 ||
+      state.workspaces.length > 0 ||
+      state.organizationMember);
   const [nameOverride, setName] = useState<string>();
   const name = nameOverride ?? state.displayName;
   const [busy, setBusy] = useState(false);
@@ -302,7 +314,7 @@ export function ConnectionDialog({
         <InstanceSwitcher
           active={online ? state.instance : null}
           instances={remembered}
-          onLocal={onLocal}
+          onLocal={onLocalWorkspace}
           onInstance={onSelectInstance}
           onConnect={onGuide}
           connectLabel={
@@ -360,7 +372,7 @@ export function ConnectionDialog({
         </form>
       )}
       {!online && drawLocally && (
-        <div className="onboarding-choices">{drawLocally}</div>
+        <div className="onboarding-choices onboarding-local">{drawLocally}</div>
       )}
       {settings && (
         <div className="connection-summary">

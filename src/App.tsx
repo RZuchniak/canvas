@@ -318,11 +318,13 @@ export function App({
   requestedInstance,
   onLocalArchiveCopied,
   onOpenLocal,
+  onOpenLocalWorkspace,
 }: {
   localArchive?: File | null;
   requestedInstance?: ConnectedInstance | null;
   onLocalArchiveCopied?: () => void;
   onOpenLocal?: () => void;
+  onOpenLocalWorkspace?: () => void;
 } = {}) {
   const { state, actions } = useCanvas();
   const account = useCanvasAccount();
@@ -700,7 +702,7 @@ export function App({
                 <InstanceSwitcher
                   active={state.instance}
                   instances={knownInstances}
-                  onLocal={onOpenLocal}
+                  onLocal={onOpenLocalWorkspace}
                   onInstance={openSavedInstance}
                   onConnect={openConnectionGuide}
                   connectLabel={
@@ -1398,6 +1400,7 @@ export function App({
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
           onLocal={localArchive ? undefined : onOpenLocal}
+          onLocalWorkspace={localArchive ? undefined : onOpenLocalWorkspace}
           remembered={knownInstances}
           onSelectInstance={openSavedInstance}
           onAccount={

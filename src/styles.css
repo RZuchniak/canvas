@@ -4044,6 +4044,31 @@ select {
 .invite-inline .field {
   margin: 0;
 }
+.invite-inline .input-row .button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+.invite-inline .button.primary:disabled {
+  border-color: var(--line);
+  background: var(--fill-2);
+  color: var(--ink-2);
+  opacity: 1;
+}
+.invite-inline + .onboarding-local {
+  margin-top: 12px;
+}
+.invite-inline + .onboarding-local .button {
+  border-color: var(--line-strong);
+  background: transparent;
+}
+.invite-inline + .onboarding-local .button:hover {
+  background: var(--fill-2);
+}
+@media (max-width: 400px) {
+  .invite-inline .input-row {
+    flex-direction: column;
+  }
+}
 .connection-account {
   font-size: 13px;
   color: var(--muted);

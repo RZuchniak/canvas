@@ -7,8 +7,10 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import {
+  ArrowLeft,
   ArrowUpRight,
   Download,
+  FileText,
   LoaderCircle,
   Plus,
   Share2,
@@ -31,6 +33,10 @@ import "./LocalCanvas.css";
 const LOCAL_BOARD_ID = "quick-board";
 const ACTIVE_BOARD_KEY = "canvas.active-local-board.v1";
 const EMPTY_FILES: BinaryFiles = {};
+
+function localBoardsView() {
+  return new URLSearchParams(location.search).get("view") === "boards";
+}
 
 export type LocalCanvasProps = {
   /** Switch to the shared workspace experience, including invitation joining. */
@@ -55,6 +61,7 @@ export default function LocalCanvas({
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [initial, setInitial] = useState<LocalBoard | null>(null);
   const [boards, setBoards] = useState<LocalBoardSummary[]>([]);
+  const [showBoards, setShowBoards] = useState(localBoardsView);
   const [boardTitle, setBoardTitle] = useState("");
   const [switching, setSwitching] = useState(false);
   const [status, setStatus] = useState("");
@@ -65,6 +72,22 @@ export default function LocalCanvas({
   const pendingSave = useRef<LocalBoard | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const actionQueue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    const onPopState = () => setShowBoards(localBoardsView());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const openView = useCallback((boards: boolean) => {
+    if (boards !== localBoardsView()) {
+      const url = new URL(location.href);
+      if (boards) url.searchParams.set("view", "boards");
+      else url.searchParams.delete("view");
+      history.pushState({}, "", url);
+    }
+    setShowBoards(boards);
+  }, []);
 
   const runAction = useCallback((action: () => Promise<void>) => {
     const next = actionQueue.current.catch(() => {}).then(action);
@@ -149,6 +172,22 @@ export default function LocalCanvas({
     return saveQueue.current;
   }, []);
 
+  useEffect(() => {
+    if (!showBoards) return;
+    let active = true;
+    void flushSave()
+      .then(listLocalBoards)
+      .then((saved) => {
+        if (active) setBoards(saved);
+      })
+      .catch(() => {
+        if (active) setStorageError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [flushSave, showBoards]);
+
   const persist = useCallback(
     (elements: readonly ExcalidrawElement[], files: BinaryFiles) => {
       if (latest.current && initial && latest.current.id !== initial.id) return;
@@ -230,7 +269,11 @@ export default function LocalCanvas({
   const switchBoard = useCallback(
     (id: string) =>
       runAction(async () => {
-        if (!id || id === latest.current?.id) return;
+        if (!id) return;
+        if (id === latest.current?.id) {
+          openView(false);
+          return;
+        }
         setSwitching(true);
         try {
           await flushSave();
@@ -245,6 +288,7 @@ export default function LocalCanvas({
           setInitial(board);
           setBoardTitle(board.title);
           setStatus("Saved in this browser");
+          openView(false);
           try {
             sessionStorage.setItem(ACTIVE_BOARD_KEY, board.id);
           } catch {
@@ -256,7 +300,7 @@ export default function LocalCanvas({
           setSwitching(false);
         }
       }),
-    [flushSave, runAction],
+    [flushSave, openView, runAction],
   );
 
   const createBoard = useCallback(
@@ -292,13 +336,14 @@ export default function LocalCanvas({
             /* optional */
           }
           setBoards(await listLocalBoards());
+          openView(false);
         } catch {
           setStorageError(true);
         } finally {
           setSwitching(false);
         }
       }),
-    [boards.length, flushSave, runAction],
+    [boards.length, flushSave, openView, runAction],
   );
 
   const renameBoard = useCallback(
@@ -341,6 +386,7 @@ export default function LocalCanvas({
         <InstanceSwitcher
           local
           instances={instances}
+          onLocal={() => openView(true)}
           onConnect={connect}
           connectLabel="Join with an invitation"
           onInstance={(instance) =>
@@ -350,76 +396,130 @@ export default function LocalCanvas({
             })
           }
         />
-        <div className="local-board-nav">
-          <input
-            className="local-board-title"
-            aria-label="Board title"
-            value={boardTitle}
-            onChange={(event) => setBoardTitle(event.target.value)}
-            onBlur={() => void renameBoard()}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            maxLength={200}
-          />
-          <select
-            aria-label="Switch local board"
-            value={initial.id}
-            onChange={(event) => void switchBoard(event.target.value)}
-            disabled={switching}
-          >
-            {[
-              {
-                id: initial.id,
-                title: initial.title,
-                updatedAt: initial.updatedAt,
-              },
-              ...boards.filter((board) => board.id !== initial.id),
-            ].map((board) => (
-              <option key={board.id} value={board.id}>
-                {board.title}
-              </option>
-            ))}
-          </select>
-          <button
-            className="local-new-board"
-            onClick={() => void createBoard()}
-            disabled={switching}
-            aria-label="Create a new local board"
-            title="New board"
-          >
-            <Plus size={16} />
-            <span>New</span>
-          </button>
-        </div>
+        {!showBoards && (
+          <div className="local-board-nav">
+            <button
+              className="local-new-board"
+              type="button"
+              onClick={() => openView(true)}
+              aria-label="Back to boards"
+              title="Back to boards"
+            >
+              <ArrowLeft size={16} /> <span>Boards</span>
+            </button>
+            <input
+              className="local-board-title"
+              aria-label="Board title"
+              value={boardTitle}
+              onChange={(event) => setBoardTitle(event.target.value)}
+              onBlur={() => void renameBoard()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              maxLength={200}
+            />
+            <select
+              aria-label="Switch local board"
+              value={initial.id}
+              onChange={(event) => void switchBoard(event.target.value)}
+              disabled={switching}
+            >
+              {[
+                {
+                  id: initial.id,
+                  title: initial.title,
+                  updatedAt: initial.updatedAt,
+                },
+                ...boards.filter((board) => board.id !== initial.id),
+              ].map((board) => (
+                <option key={board.id} value={board.id}>
+                  {board.title}
+                </option>
+              ))}
+            </select>
+            <button
+              className="local-new-board"
+              onClick={() => void createBoard()}
+              disabled={switching}
+              aria-label="Create a new local board"
+              title="New board"
+            >
+              <Plus size={16} />
+              <span>New</span>
+            </button>
+          </div>
+        )}
         <div className="local-canvas-actions">
           <span className="local-save-status" role="status" aria-live="polite">
             {storageError
               ? "Browser storage unavailable — download to keep your work"
               : status}
           </span>
-          <button
-            className="local-action"
-            onClick={exportArchive}
-            title="Download a portable board"
-            aria-label="Download board"
-          >
-            <Download size={16} /> <span>Download</span>
-          </button>
-          <button
-            className="local-action local-publish"
-            onClick={publish}
-            aria-label="Share a copy to a connected board"
-            title="Share a copy"
-          >
-            <Share2 size={16} /> <span>Share a copy</span>
-          </button>
+          {!showBoards && (
+            <>
+              <button
+                className="local-action"
+                onClick={exportArchive}
+                title="Download a portable board"
+                aria-label="Download board"
+              >
+                <Download size={16} /> <span>Download</span>
+              </button>
+              <button
+                className="local-action local-publish"
+                onClick={publish}
+                aria-label="Share a copy to a connected board"
+                title="Share a copy"
+              >
+                <Share2 size={16} /> <span>Share a copy</span>
+              </button>
+            </>
+          )}
           <button className="local-connect" onClick={connect}>
             Join a workspace <ArrowUpRight size={16} />
           </button>
         </div>
       </header>
-      <section className="local-canvas-editor" aria-label="Drawing board">
+      {showBoards && (
+        <section
+          className="local-boards"
+          aria-labelledby="local-boards-heading"
+        >
+          <div className="local-boards-heading">
+            <h1 id="local-boards-heading">All boards</h1>
+            <button
+              className="button primary"
+              type="button"
+              disabled={switching}
+              onClick={() => void createBoard()}
+            >
+              <Plus size={16} /> New board
+            </button>
+          </div>
+          <ul className="local-board-list">
+            {(boards.some(({ id }) => id === initial.id)
+              ? boards
+              : [initial, ...boards]
+            ).map(({ id, title }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  disabled={switching}
+                  onClick={() => void switchBoard(id)}
+                >
+                  <FileText size={19} aria-hidden="true" />
+                  {title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section
+        className="local-canvas-editor"
+        aria-label="Drawing board"
+        hidden={showBoards}
+      >
         <Excalidraw
           key={initial.id}
           excalidrawAPI={setApi}

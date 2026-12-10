@@ -62,9 +62,28 @@ test("a fresh visitor can choose local drawing from the landing page", async ({
   );
   const title = page.getByRole("textbox", { name: "Board title" });
   await title.fill("Sprint notes");
-  await page.getByRole("button", { name: "Create a new local board" }).click();
+  await page.getByRole("button", { name: "Back to boards" }).click();
+  const allBoards = page.getByRole("region", { name: "All boards" });
+  await expect(
+    allBoards.getByRole("button", { name: "Sprint notes" }),
+  ).toBeVisible();
+  await allBoards
+    .getByRole("button", { name: "New board", exact: true })
+    .click();
   await expect(title).not.toHaveValue("Sprint notes");
   expect((await download()).elements).toEqual([]);
+  const secondTitle = await title.inputValue();
+  await page.getByRole("button", { name: "Back to boards" }).click();
+  await page.reload();
+  await expect(
+    allBoards.getByRole("button", { name: secondTitle }),
+  ).toBeVisible();
+  await allBoards.getByRole("button", { name: "Sprint notes" }).click();
+  await expect(title).toHaveValue("Sprint notes");
+  expect((await download()).elements).toHaveLength(1);
+  await page
+    .getByRole("combobox", { name: "Switch local board" })
+    .selectOption({ label: secondTitle });
   await page
     .getByRole("combobox", { name: "Switch local board" })
     .selectOption({ label: "Sprint notes" });
@@ -115,6 +134,10 @@ test("a local board is copied only after the user confirms the server", async ({
     .click();
   await page.getByRole("button", { name: /^Switch workspace:/ }).click();
   await page.getByRole("menuitem", { name: /Personal workspace/ }).click();
+  await page
+    .getByRole("region", { name: "All boards" })
+    .getByRole("button", { name: "Untitled board", exact: true })
+    .click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download board" }).click();
   const local = JSON.parse(
@@ -141,7 +164,7 @@ test("the local workspace menu lists remembered instances without connecting", a
     .click();
   await expect(
     page.getByRole("menuitem", { name: /Personal workspace/ }),
-  ).toBeDisabled();
+  ).toBeEnabled();
   await expect(
     page.getByRole("menuitem", { name: /first.example.org/ }),
   ).toBeVisible();
@@ -151,6 +174,8 @@ test("the local workspace menu lists remembered instances without connecting", a
   await expect(
     page.getByRole("menuitem", { name: "Join with an invitation" }),
   ).toBeVisible();
+  await page.getByRole("menuitem", { name: /Personal workspace/ }).click();
+  await expect(page.getByRole("heading", { name: "All boards" })).toBeVisible();
 });
 
 test("the public frontend accepts invitation links and rejects bare server URLs", async ({

@@ -74,12 +74,15 @@ export default function CanvasEntry() {
   }, []);
 
   const open = (
-    next: boolean,
+    view: "shared" | "local" | "local-boards",
     file: File | null = null,
     boardId?: string,
     instance: ConnectedInstance | null = null,
   ) => {
-    history.pushState({}, "", next ? "/?mode=shared" : "/?mode=local");
+    const next = view === "shared";
+    const search = new URLSearchParams({ mode: next ? "shared" : "local" });
+    if (view === "local-boards") search.set("view", "boards");
+    history.pushState({}, "", `/?${search}`);
     rememberCopy(boardId ?? null);
     setArchive(file);
     setRequestedInstance(instance);
@@ -103,14 +106,19 @@ export default function CanvasEntry() {
             setArchive(null);
           }}
           onOpenLocal={
-            import.meta.env.MODE === "mock" ? undefined : () => open(false)
+            import.meta.env.MODE === "mock" ? undefined : () => open("local")
+          }
+          onOpenLocalWorkspace={
+            import.meta.env.MODE === "mock"
+              ? undefined
+              : () => open("local-boards")
           }
         />
       ) : (
         <LocalCanvas
-          onConnect={() => open(true)}
-          onInstance={(instance) => open(true, null, undefined, instance)}
-          onPublish={(file, boardId) => open(true, file, boardId)}
+          onConnect={() => open("shared")}
+          onInstance={(instance) => open("shared", null, undefined, instance)}
+          onPublish={(file, boardId) => open("shared", file, boardId)}
         />
       )}
     </Suspense>

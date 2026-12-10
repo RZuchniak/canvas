@@ -68,7 +68,7 @@ export function InstanceSwitcher({
           type="button"
           role="menuitem"
           className="workspace-option"
-          disabled={local || !onLocal}
+          disabled={!onLocal}
           onClick={() => onLocal && choose(onLocal)}
         >
           <WorkspaceAvatar name="Personal workspace" id="local" />
