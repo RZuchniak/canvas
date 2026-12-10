@@ -1830,8 +1830,25 @@ async function importBoard(file: File) {
   );
   // Validation, including every image checksum and metadata field, precedes creation.
   scope.check();
-  const newId = await createBoard(doc.title, [], true, workspaceId);
+  const newId = crypto.randomUUID();
   try {
+    await ownedInvoke("beginPortableImport", {
+      boardId: newId,
+      workspaceId,
+      title: doc.title,
+      expectedElements: doc.elements.length,
+      expectedAssets: doc.assets.length,
+      expectedComments: doc.comments.length,
+      expectedReplies: doc.comments.reduce(
+        (count, comment) => count + comment.replies.length,
+        0,
+      ),
+      expectedActions: doc.actionItems.length,
+    });
+    emit({ importingBoardId: newId });
+    selectBoard(newId);
+    await boardReady;
+    scope.check();
     if (doc.folder)
       await ownedInvoke("updateBoard", {
         boardId: newId,
@@ -1857,51 +1874,45 @@ async function importBoard(file: File) {
     await stageScene(newId, elements, "Archive import");
     for (const comment of doc.comments) {
       const commentId = crypto.randomUUID();
-      await ownedInvoke("addComment", {
+      await ownedInvoke("stagePortableImportRecord", {
         boardId: newId,
         id: commentId,
-        body: comment.body,
-        x: comment.x,
-        y: comment.y,
-        elementId: remap.get(comment.elementId) || "",
+        kind: "comment",
+        json: JSON.stringify({
+          body: comment.body,
+          x: comment.x,
+          y: comment.y,
+          elementId: remap.get(comment.elementId) || "",
+          replies: comment.replies.map((reply) => reply.body),
+          resolved: comment.resolved,
+        }),
       });
-      for (const [index, reply] of comment.replies.entries())
-        await ownedInvoke("replyToComment", {
-          threadId: commentId,
-          // Preserve archive order when sequential replies share a millisecond.
-          id: `${commentId}-${String(index).padStart(3, "0")}-${crypto.randomUUID()}`,
-          body: reply.body,
-        });
-      if (comment.resolved)
-        await ownedInvoke("resolveComment", { id: commentId, resolved: true });
     }
     for (const item of doc.actionItems) {
       const itemId = crypto.randomUUID();
-      await ownedInvoke("addActionItem", {
+      await ownedInvoke("stagePortableImportRecord", {
         boardId: newId,
         id: itemId,
-        body: item.body,
-        assignee: item.assignee,
+        kind: "action",
+        json: JSON.stringify(item),
       });
-      if (item.done)
-        await ownedInvoke("toggleActionItem", { id: itemId, done: true });
     }
+    await ownedInvoke("finalizePortableImport", { boardId: newId });
     return newId;
   } catch (error) {
     if (!scope.current()) throw error;
-    // Assets and metadata use separate transactions. Keep interrupted imports out
-    // of the workspace; the archived board remains inspectable and recoverable.
-    let archived = false;
+    // The server keeps unfinished destinations private even if this browser
+    // disconnects. A lost final acknowledgement may mean a complete import.
     try {
-      await invoke("archiveBoard", { boardId: newId, archived: true });
-      archived = true;
+      await invoke("cancelPortableImport", { boardId: newId });
     } catch {
-      /* A lost connection may prevent cleanup. */
+      // Cancellation cannot hide an already published import, and does not
+      // need to succeed for the server's quarantine to protect partial data.
     }
     selectBoard(null);
     throw fail(
       new Error(
-        `Import interrupted. ${archived ? "The incomplete board was moved to Trash." : "The incomplete board may remain in your workspace; inspect it after reconnecting."} ${error instanceof Error ? error.message : String(error)}`,
+        `Import interrupted. Unfinished imports remain private to you. If the final acknowledgement was lost, the complete board may already be available; inspect it after reconnecting. ${error instanceof Error ? error.message : String(error)}`,
       ),
     );
   } finally {

@@ -13,6 +13,7 @@ include!("archival.rs");
 include!("uploads.rs");
 include!("resources.rs");
 include!("organization.rs");
+include!("portable_import.rs");
 #[spacetimedb::table(accessor=retention)]
 pub struct Retention {
     #[primary_key]
@@ -540,7 +541,13 @@ fn role_for(ctx: &ReducerContext, b: &Board, identity: Identity) -> String {
             .find(key(&workspace_id, &identity.to_hex().to_string()))
             .is_some();
     if b.owner_id == identity && member {
+        if import_pending(ctx, &b.id) {
+            return "editor".into();
+        }
         return "owner".into();
+    }
+    if import_pending(ctx, &b.id) {
+        return String::new();
     }
     ctx.db
         .grant()
@@ -618,7 +625,13 @@ fn view_role(ctx: &ViewContext, b: &Board) -> String {
         .unwrap_or_default();
     let member = workspace_id.is_empty() || view_workspace_member(ctx, &workspace_id);
     if b.owner_id == ctx.sender() && member {
+        if import_pending_view(ctx, &b.id) {
+            return "editor".into();
+        }
         return "owner".into();
+    }
+    if import_pending_view(ctx, &b.id) {
+        return String::new();
     }
     ctx.db
         .grant()
@@ -888,6 +901,9 @@ pub fn duplicate_board(
     board_id: String,
     new_board_id: String,
 ) -> Result<(), String> {
+    if import_pending(ctx, &board_id) {
+        return Err("Finish the import before duplicating this board".into());
+    }
     let b = access(ctx, &board_id, 1, false)?;
     let elements: Vec<_> = active_elements(ctx, &board_id).into_iter().collect();
     for e in &elements {
@@ -909,7 +925,7 @@ pub fn duplicate_board(
     for mut e in elements {
         e.board_id = new_board_id.clone();
         e.id = key(&new_board_id, &e.element_id);
-        ctx.db.element().insert(e);
+        content_insert_element(ctx, e);
     }
     Ok(())
 }
@@ -1199,9 +1215,9 @@ fn commit_patches(
             after: next_fields,
         });
         if ctx.db.element().id().find(&e.id).is_some() {
-            ctx.db.element().id().update(e.clone());
+            content_update_element(ctx, e.clone());
         } else {
-            ctx.db.element().insert(e.clone());
+            content_insert_element(ctx, e.clone());
         }
     }
     for mut c in ctx
@@ -1212,7 +1228,7 @@ fn commit_patches(
         .filter(|c| removed.contains(&c.element_id))
     {
         c.element_id.clear();
-        ctx.db.comment().id().update(c);
+        content_update_comment(ctx, c);
     }
     Ok((before, after, field_changes))
 }
@@ -1282,20 +1298,26 @@ fn scene_history(
         archive_history(ctx, &history);
     }
     let id = key(&actor(ctx), op_id);
-    ctx.db.history().insert(History {
-        id: id.clone(),
-        board_id: board.id.clone(),
-        actor: ctx.sender(),
-        sequence: board.revision + 1,
-        undone: false,
-        before_json: serde_json::to_string(&before).map_err(|_| "Invalid history state")?,
-        after_json: serde_json::to_string(&after).map_err(|_| "Invalid history state")?,
-    });
-    ctx.db.field_history().insert(FieldHistory {
-        id,
-        board_id: board.id.clone(),
-        changes_json: serde_json::to_string(&changes).map_err(|_| "Invalid field history")?,
-    });
+    content_insert_history(
+        ctx,
+        History {
+            id: id.clone(),
+            board_id: board.id.clone(),
+            actor: ctx.sender(),
+            sequence: board.revision + 1,
+            undone: false,
+            before_json: serde_json::to_string(&before).map_err(|_| "Invalid history state")?,
+            after_json: serde_json::to_string(&after).map_err(|_| "Invalid history state")?,
+        },
+    );
+    content_insert_field_history(
+        ctx,
+        FieldHistory {
+            id,
+            board_id: board.id.clone(),
+            changes_json: serde_json::to_string(&changes).map_err(|_| "Invalid field history")?,
+        },
+    );
     Ok(())
 }
 #[spacetimedb::reducer]
@@ -1642,7 +1664,7 @@ fn inverse(
                 .ok_or("Missing inverse before state")?,
             e,
         )?;
-        ctx.db.element().id().update(e.clone());
+        content_update_element(ctx, e.clone());
     }
     let next: Vec<_> = ctx
         .db
@@ -1705,7 +1727,7 @@ fn inverse(
             }
             adjacent_fields.changes_json =
                 serde_json::to_string(&fields).map_err(|_| "Invalid rebased field history")?;
-            ctx.db.field_history().id().update(adjacent_fields);
+            content_update_field_history(ctx, adjacent_fields);
         }
         for target in &mut expected {
             if let Some(e) = applied.iter().find(|e| e.id == target.id) {
@@ -1723,7 +1745,7 @@ fn inverse(
         } else {
             adjacent.after_json = serde_json::to_string(&expected).unwrap();
         }
-        ctx.db.history().id().update(adjacent);
+        content_update_history(ctx, adjacent);
     }
     if redoing {
         h.after_json = serde_json::to_string(&applied).unwrap();
@@ -1748,11 +1770,11 @@ fn inverse(
             .ok_or("Missing field history")?;
         fields.changes_json =
             serde_json::to_string(changes).map_err(|_| "Invalid inverse field history")?;
-        ctx.db.field_history().id().update(fields);
+        content_update_field_history(ctx, fields);
     }
     h.undone = !redoing;
     h.sequence = b.revision + 1;
-    ctx.db.history().id().update(h);
+    content_update_history(ctx, h);
     record(ctx, &board_id, &op_id);
     touch(ctx, b, if redoing { "Redo" } else { "Undo" })?;
     Ok(())
@@ -2105,18 +2127,21 @@ pub fn add_comment(
         return Err("Comment ID exists".into());
     }
     check_comment_creation(ctx, &board_id, body.len())?;
-    ctx.db.comment().insert(Comment {
-        id,
-        board_id,
-        author_id: ctx.sender(),
-        author_name: name(ctx),
-        body,
-        x,
-        y,
-        element_id,
-        resolved: false,
-        created_at: now(ctx),
-    });
+    content_insert_comment(
+        ctx,
+        Comment {
+            id,
+            board_id,
+            author_id: ctx.sender(),
+            author_name: name(ctx),
+            body,
+            x,
+            y,
+            element_id,
+            resolved: false,
+            created_at: now(ctx),
+        },
+    );
     touch(ctx, b, "Comment added")?;
     Ok(())
 }
@@ -2173,15 +2198,18 @@ pub fn reply_to_comment(
         return Err("Comment reply limit reached (200 per thread, 5000 per board)".into());
     }
     check_comment_creation(ctx, &thread.board_id, body.len())?;
-    ctx.db.comment_reply().insert(CommentReply {
-        id,
-        board_id: thread.board_id,
-        thread_id,
-        author_id: ctx.sender(),
-        author_name: name(ctx),
-        body,
-        created_at: now(ctx),
-    });
+    content_insert_comment_reply(
+        ctx,
+        CommentReply {
+            id,
+            board_id: thread.board_id,
+            thread_id,
+            author_id: ctx.sender(),
+            author_name: name(ctx),
+            body,
+            created_at: now(ctx),
+        },
+    );
     touch(ctx, b, "Comment reply added")?;
     Ok(())
 }
@@ -2195,7 +2223,7 @@ pub fn resolve_comment(ctx: &ReducerContext, id: String, resolved: bool) -> Resu
         .ok_or("Comment unavailable")?;
     let b = access(ctx, &c.board_id, 2, true)?;
     c.resolved = resolved;
-    ctx.db.comment().id().update(c);
+    content_update_comment(ctx, c);
     touch(ctx, b, "Comment resolution changed")?;
     Ok(())
 }
@@ -2290,10 +2318,7 @@ fn remove_transient_member_state(ctx: &ReducerContext, board_id: &String, identi
         .presence()
         .id()
         .delete(key(board_id, &identity.to_hex().to_string()));
-    ctx.db
-        .draft()
-        .id()
-        .delete(key(board_id, &identity.to_hex().to_string()));
+    content_delete_draft(ctx, key(board_id, &identity.to_hex().to_string()));
 }
 fn token_hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
@@ -2406,14 +2431,18 @@ fn snapshot_insert(
     if elements.len() > 10000 {
         return Err("Checkpoint exceeds retained element limit".into());
     }
-    ctx.db.snapshot().insert(Snapshot {
-        id,
-        board_id: b.id.clone(),
-        label,
-        created_at: now(ctx),
-        author_name: name(ctx),
-        elements_json: serde_json::to_string(&elements).map_err(|_| "Snapshot encoding failed")?,
-    });
+    content_insert_snapshot(
+        ctx,
+        Snapshot {
+            id,
+            board_id: b.id.clone(),
+            label,
+            created_at: now(ctx),
+            author_name: name(ctx),
+            elements_json: serde_json::to_string(&elements)
+                .map_err(|_| "Snapshot encoding failed")?,
+        },
+    );
     Ok(())
 }
 #[spacetimedb::reducer]
@@ -2443,7 +2472,7 @@ pub fn rename_snapshot(ctx: &ReducerContext, id: String, label: String) -> Resul
         return Err("Give the checkpoint a name".into());
     }
     bounded(&label, 200)?;
-    ctx.db.snapshot().id().update(Snapshot { label, ..s });
+    content_update_snapshot(ctx, Snapshot { label, ..s });
     Ok(())
 }
 #[spacetimedb::reducer]
@@ -2554,9 +2583,9 @@ pub fn restore_snapshot(
     for e in replacement {
         set_element_revisions(ctx, &e, FieldRevisions::uniform(e.revision));
         if ctx.db.element().id().find(&e.id).is_some() {
-            ctx.db.element().id().update(e);
+            content_update_element(ctx, e);
         } else {
-            ctx.db.element().insert(e);
+            content_insert_element(ctx, e);
         }
     }
     for mut c in ctx
@@ -2567,7 +2596,7 @@ pub fn restore_snapshot(
         .filter(|c| !c.element_id.is_empty() && !live.contains(&c.element_id))
     {
         c.element_id.clear();
-        ctx.db.comment().id().update(c);
+        content_update_comment(ctx, c);
     }
     for h in ctx.db.history().board_id().filter(&b.id) {
         archive_history(ctx, &h);
@@ -2691,9 +2720,9 @@ pub fn save_draft(ctx: &ReducerContext, board_id: String, body: String) -> Resul
         body,
     };
     if ctx.db.draft().id().find(&id).is_some() {
-        ctx.db.draft().id().update(d);
+        content_update_draft(ctx, d);
     } else {
-        ctx.db.draft().insert(d);
+        content_insert_draft(ctx, d);
     }
     check_content_budget(ctx)?;
     Ok(())
@@ -2746,7 +2775,7 @@ pub fn reveal_drafts(ctx: &ReducerContext, board_id: String) -> Result<(), Strin
         commit_patches(ctx, &b, patches, None, None)?;
     }
     for d in drafts {
-        ctx.db.draft().id().delete(d.id);
+        content_delete_draft(ctx, d.id);
     }
     let mut w = workshop_for(ctx, &board_id);
     w.private_writing = false;
@@ -2801,13 +2830,16 @@ pub fn add_action_item(
     if ctx.db.action_item().id().find(&id).is_some() {
         return Err("Action item ID exists".into());
     }
-    ctx.db.action_item().insert(ActionItem {
-        id,
-        board_id,
-        body,
-        assignee,
-        done: false,
-    });
+    content_insert_action_item(
+        ctx,
+        ActionItem {
+            id,
+            board_id,
+            body,
+            assignee,
+            done: false,
+        },
+    );
     touch(ctx, b, "Action item added")?;
     Ok(())
 }
@@ -2821,7 +2853,7 @@ pub fn toggle_action_item(ctx: &ReducerContext, id: String, done: bool) -> Resul
         .ok_or("Action item unavailable")?;
     let b = access(ctx, &a.board_id, 2, true)?;
     a.done = done;
-    ctx.db.action_item().id().update(a);
+    content_update_action_item(ctx, a);
     touch(ctx, b, "Action item updated")?;
     Ok(())
 }
@@ -2968,16 +3000,16 @@ pub fn my_boards(ctx: &ViewContext) -> Vec<BoardView> {
 pub fn board_elements(ctx: &ViewContext) -> Vec<Element> {
     accessible_boards(ctx)
         .iter()
-        .flat_map(|b| view_elements(ctx, &b.id).into_iter())
-        .filter(|r| visible(ctx, &r.board_id))
+        .filter(|board| role_rank(&view_role(ctx, board)) > 0)
+        .flat_map(|board| view_elements(ctx, &board.id))
         .collect()
 }
 #[spacetimedb::view(accessor=board_element_fields,public)]
 pub fn board_element_fields(ctx: &ViewContext) -> Vec<ElementFields> {
     accessible_boards(ctx)
         .iter()
-        .flat_map(|board| view_elements(ctx, &board.id).into_iter())
-        .filter(|element| visible(ctx, &element.board_id))
+        .filter(|board| role_rank(&view_role(ctx, board)) > 0)
+        .flat_map(|board| view_elements(ctx, &board.id))
         .map(|element| {
             ctx.db
                 .element_fields()

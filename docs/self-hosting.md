@@ -1,12 +1,12 @@
 # Self-hosting Canvas
 
-Canvas runs one SpacetimeDB 2.12.0 instance, a Rust companion serving the UI and private image files, and Caddy. Optional account login runs entirely on your server using Keycloak 26.8.0 and PostgreSQL 17.6; an existing OIDC provider also works. No cloud account or hosted authentication is required.
+For a team installation, use the versioned Linux package below. One host runs SpacetimeDB 2.12.0 for board state and subscriptions, a Rust companion for the UI and private files, an archive worker, Caddy for HTTPS, and local organization sign-in. The module publish job exits after setup. Operators can also configure Keycloak with PostgreSQL or an existing OIDC provider. The shared Canvas account service is optional.
 
 This is an initial implementation, not a certified production release. See the verification record below. SpacetimeDB's release license limits this deployment to one production instance; review the pinned release's license before redistribution or scaling.
 
 ## Versioned Linux package
 
-Use an amd64 Linux host with Docker Engine and Compose v2, Bash, `flock`, `curl`, and OpenSSL. Give the host a DNS name and allow inbound TCP 80 and 443. The packaged start command loads the bundled images locally and waits for HTTPS, live editing, and the organization sign-in endpoint. The database container must be able to reach the same HTTPS hostname to validate sign-in tokens.
+Use an amd64 Linux host with Docker Engine and Compose v2 or later, Bash, `flock`, `curl`, OpenSSL, and `sha256sum`. Give the host a DNS name and allow inbound TCP 80 and 443. The packaged start command checks prerequisites, loads the bundled images locally and waits for HTTPS, live editing, and the organization sign-in endpoint. The database container must be able to reach the same HTTPS hostname to validate sign-in tokens. No host Node.js or Rust installation is needed for this path.
 
 Extract a trusted `canvas-<version>-linux-amd64.tar.gz`, enter its directory, and run:
 
@@ -14,13 +14,31 @@ Extract a trusted `canvas-<version>-linux-amd64.tar.gz`, enter its directory, an
 ./canvas start canvas.example.org
 ```
 
-Choose the first administrator’s username and password when prompted. Then open the URL and select **Sign in with your team account**. Normal guest links still work. The local accounts and token signing key belong to the organization. The standard package starts without Keycloak or the shared Canvas account service.
+### Same-LAN host
+
+For a workshop on one private network, use Docker Compose 2.24.4 or later, assign the Linux host a stable private IPv4 address, and start the package with that exact address:
+
+```sh
+./canvas start --lan 192.168.1.20
+```
+
+This mode binds HTTPS port 8443 only to the supplied host IPv4 address and prints `https://192.168.1.20:8443/?mode=shared`. It does not publish HTTP or scan the network to discover an address. Allow inbound TCP 8443 on the LAN. Keep the address stable; the URL is part of sign-in identity. Caddy creates a private local certificate authority and the command exports its root certificate to `work/canvas-lan-root.crt`. Copy that certificate to each participating client over a trusted channel and install it as a trusted root CA in that device's OS/browser certificate store, then open the printed URL. This is required for browser secure-context features such as Web Crypto. Protect the CA key inside the Docker volume and the exported root certificate from replacement. Anyone able to issue certificates from that CA can impersonate the Canvas host to clients that trust it. This is a private-network setup, not a public DNS deployment.
+
+The LAN mode is available for a new package install. Use the same directory and address when restarting with `./canvas start --lan 192.168.1.20`. Packaged upgrades of LAN installations are not supported yet; keep a verified backup and do not run `./canvas upgrade` on one.
+
+Choose the first administrator’s username and password when prompted. Then open `https://canvas.example.org/?mode=shared` and select **Sign in with your team account**. Normal guest links still work. The local accounts and token signing key belong to the organization. The standard package starts without Keycloak or the shared Canvas account service.
 
 Run `./canvas start` again from the same installation to start stopped services. Use `./canvas user-add USERNAME` to provision another member and `./canvas password-reset USERNAME` to change a password through the operator shell. A reset takes effect for subsequent password sign-ins. Existing signed credentials can remain usable until expiry, and the current database connection can remain open. Use the instance’s block controls to remove board access immediately. Keep the hostname stable because SpacetimeDB uses the full issuer URL in account identities.
 
-For unattended first setup, set `CANVAS_ADMIN_USERNAME` and `CANVAS_ADMIN_PASSWORD_FILE` to an absolute path to a private file containing the desired password. The command reads the password through standard input inside the organization container. It reuses the account identity if an enrollment attempt needs to be repeated.
+For unattended first setup, set `CANVAS_ADMIN_USERNAME` to the desired username and `CANVAS_ADMIN_PASSWORD_FILE` to an absolute path to a private file containing the desired password. The command reads the password through standard input inside the organization container. It reuses the account identity if an enrollment attempt needs to be repeated.
 
-Build a release from a trusted checkout with `bash scripts/package-release.sh 0.1.1`. The command builds the matching runtime and frontend images and produces an archive and SHA-256 digest under `work/`. The package includes the SpacetimeDB 2.12.0 runtime and the compiled Canvas module. The data-plane API, reducers and subscriptions remain in SpacetimeDB.
+```sh
+CANVAS_ADMIN_USERNAME=admin CANVAS_ADMIN_PASSWORD_FILE=/private/canvas-password ./canvas start canvas.example.org
+```
+
+Use an existing private password file; keep its contents out of commands and logs. The package includes root `AGENTS.md` with this operator workflow for a coding agent. Supply the agent with the trusted local unpacked package, hostname, username and password-file path. `./canvas --help` prints the commands without contacting Docker. Unattended first setup checks for credentials before starting services. If Docker is stopped or the current operator cannot access its daemon, startup reports that prerequisite before loading images. Do not rerun installation from a new directory to fix an existing instance.
+
+Build a release from a trusted checkout with `bash scripts/package-release.sh 0.1.1`. The command builds the matching runtime and frontend images, produces the archive under `work/`, and prints its SHA-256 digest. Save that output separately if distributing the archive. The package includes the SpacetimeDB 2.12.0 runtime and the compiled Canvas module. The data-plane API, reducers and subscriptions remain in SpacetimeDB.
 
 ### Upgrade a packaged organization
 
@@ -290,7 +308,7 @@ The [native preview rehearsal](verification.md#november-10-preview-upgrade-and-r
 
 `GET /api/health` checks that the configured database is published and reachable; it is not an end-to-end workshop test. `GET /api/config` returns browser connection/OIDC configuration without secrets. `docker compose logs --tail 100 web database publish archive-worker` helps diagnose startup. Container logs rotate at 10 MB × 3 files. Monitor disk free space on all volumes, database resident memory, host CPU, failed registrations, and growing history/asset storage. The database keeps tables in memory; disk persistence does not remove memory requirements. The storage worker archives immutable history/checkpoints before scheduled pruning, and administrator controls expose resource policies and content-byte diagnostics. Content-byte counters are not actual process RSS, filesystem usage or a capacity benchmark.
 
-Local validation includes the Linux installer with a test certificate, a stopped-volume guest restore with browser reconnection, backup corruption and overwrite checks, and native preview module upgrade and rollback. Public certificate issuance, OIDC login and provider recovery, separate-host recovery, and a supported release upgrade drill remain open.
+The native VPS passed public certificate issuance. Lab runs covered Keycloak and packaged local sign-in, a stopped-volume restore with browser reconnection, and a packaged upgrade. A separate native fixture restored onto a second host. Restoring the organization and its external identity provider together and rehearsing packaged rollback on the deployment host remain open. [Verification record](verification.md)
 
 The native Windows development command is documented in [README](../README.md). `setup.ps1 -InstallTools` installs only into `work/tools`; `build:all` uses the debug profile, and `dev:stack` owns the foreground processes. Keep the terminal open. Preserve `work/stdb-data`, `work/stdb-keys`, `work/cli`, `work/assets`, `work/archives` and `work/security-reports` together. The Compose backup tool snapshots Docker volumes and does not back up this native development tree. Stop all native processes and direct writers, then run `node scripts/checkpoint.mjs` for a new private source/state/artifact copy in `work/checkpoints/`; the helper refuses occupied development ports and verifies its SHA-256 manifest. It includes credentials and is a stopped Windows development copy, not the Docker/POSIX backup procedure. `node scripts/checkpoint.mjs --verify DIRECTORY` rechecks a saved manifest. Do not copy an actively changing database directory.
 

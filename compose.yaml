@@ -101,7 +101,7 @@ services:
       - ${CANVAS_BIND:-127.0.0.1}:${CANVAS_HTTP_PORT:-8080}:80
       - ${CANVAS_BIND:-127.0.0.1}:${CANVAS_HTTPS_PORT:-8443}:443
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./${CANVAS_CADDYFILE:-deploy/Caddyfile}:/etc/caddy/Caddyfile:ro
       - proxy-data:/data
       - proxy-config:/config
     depends_on:

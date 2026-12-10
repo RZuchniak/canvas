@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig*.json vite.config.* index.html ./
 COPY src ./src
+COPY public ./public
 COPY contracts ./contracts
 COPY scripts/prepare-assets.mjs ./scripts/prepare-assets.mjs
 RUN npm run build

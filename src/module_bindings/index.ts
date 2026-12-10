@@ -48,8 +48,10 @@ import ApplySceneSessionReducer from "./apply_scene_session_reducer";
 import ArchiveBoardReducer from "./archive_board_reducer";
 import AuthorizeBoardDraftReducer from "./authorize_board_draft_reducer";
 import BeginAssetUploadReducer from "./begin_asset_upload_reducer";
+import BeginPortableImportReducer from "./begin_portable_import_reducer";
 import BeginSceneGenerationReducer from "./begin_scene_generation_reducer";
 import BeginSnapshotGenerationReducer from "./begin_snapshot_generation_reducer";
+import CancelPortableImportReducer from "./cancel_portable_import_reducer";
 import CancelSceneGenerationReducer from "./cancel_scene_generation_reducer";
 import CastVoteReducer from "./cast_vote_reducer";
 import ClaimUploadCleanupReducer from "./claim_upload_cleanup_reducer";
@@ -68,6 +70,7 @@ import CreateWorkspaceBoardReducer from "./create_workspace_board_reducer";
 import CreateWorkspaceInviteReducer from "./create_workspace_invite_reducer";
 import DuplicateBoardReducer from "./duplicate_board_reducer";
 import EndVotingReducer from "./end_voting_reducer";
+import FinalizePortableImportReducer from "./finalize_portable_import_reducer";
 import GrantMemberReducer from "./grant_member_reducer";
 import ImportSceneReducer from "./import_scene_reducer";
 import MoveBoardWorkspaceReducer from "./move_board_workspace_reducer";
@@ -82,6 +85,7 @@ import RegisterAssetReducer from "./register_asset_reducer";
 import ReleaseEditLeasesReducer from "./release_edit_leases_reducer";
 import ReleaseFieldLeasesReducer from "./release_field_leases_reducer";
 import ReleaseLeaseReducer from "./release_lease_reducer";
+import RenameSnapshotReducer from "./rename_snapshot_reducer";
 import RenameWorkspaceReducer from "./rename_workspace_reducer";
 import ReplyToCommentReducer from "./reply_to_comment_reducer";
 import ResolveCommentReducer from "./resolve_comment_reducer";
@@ -93,12 +97,12 @@ import RevokeOrganizationInviteReducer from "./revoke_organization_invite_reduce
 import RevokeWorkspaceInviteReducer from "./revoke_workspace_invite_reducer";
 import SaveDraftReducer from "./save_draft_reducer";
 import SaveSnapshotReducer from "./save_snapshot_reducer";
-import RenameSnapshotReducer from "./rename_snapshot_reducer";
 import SetInstanceAccountReducer from "./set_instance_account_reducer";
 import SetPrivateWritingReducer from "./set_private_writing_reducer";
 import SetProfileReducer from "./set_profile_reducer";
 import SetTimerReducer from "./set_timer_reducer";
 import SetWorkspaceMemberReducer from "./set_workspace_member_reducer";
+import StagePortableImportRecordReducer from "./stage_portable_import_record_reducer";
 import StageSceneElementsReducer from "./stage_scene_elements_reducer";
 import StageSnapshotBatchReducer from "./stage_snapshot_batch_reducer";
 import StartVotingReducer from "./start_voting_reducer";
@@ -417,8 +421,10 @@ const reducersSchema = __reducers(
   __reducerSchema("archive_board", ArchiveBoardReducer),
   __reducerSchema("authorize_board_draft", AuthorizeBoardDraftReducer),
   __reducerSchema("begin_asset_upload", BeginAssetUploadReducer),
+  __reducerSchema("begin_portable_import", BeginPortableImportReducer),
   __reducerSchema("begin_scene_generation", BeginSceneGenerationReducer),
   __reducerSchema("begin_snapshot_generation", BeginSnapshotGenerationReducer),
+  __reducerSchema("cancel_portable_import", CancelPortableImportReducer),
   __reducerSchema("cancel_scene_generation", CancelSceneGenerationReducer),
   __reducerSchema("cast_vote", CastVoteReducer),
   __reducerSchema("claim_upload_cleanup", ClaimUploadCleanupReducer),
@@ -437,6 +443,7 @@ const reducersSchema = __reducers(
   __reducerSchema("create_workspace_invite", CreateWorkspaceInviteReducer),
   __reducerSchema("duplicate_board", DuplicateBoardReducer),
   __reducerSchema("end_voting", EndVotingReducer),
+  __reducerSchema("finalize_portable_import", FinalizePortableImportReducer),
   __reducerSchema("grant_member", GrantMemberReducer),
   __reducerSchema("import_scene", ImportSceneReducer),
   __reducerSchema("move_board_workspace", MoveBoardWorkspaceReducer),
@@ -451,6 +458,7 @@ const reducersSchema = __reducers(
   __reducerSchema("release_edit_leases", ReleaseEditLeasesReducer),
   __reducerSchema("release_field_leases", ReleaseFieldLeasesReducer),
   __reducerSchema("release_lease", ReleaseLeaseReducer),
+  __reducerSchema("rename_snapshot", RenameSnapshotReducer),
   __reducerSchema("rename_workspace", RenameWorkspaceReducer),
   __reducerSchema("reply_to_comment", ReplyToCommentReducer),
   __reducerSchema("resolve_comment", ResolveCommentReducer),
@@ -462,12 +470,12 @@ const reducersSchema = __reducers(
   __reducerSchema("revoke_workspace_invite", RevokeWorkspaceInviteReducer),
   __reducerSchema("save_draft", SaveDraftReducer),
   __reducerSchema("save_snapshot", SaveSnapshotReducer),
-  __reducerSchema("rename_snapshot", RenameSnapshotReducer),
   __reducerSchema("set_instance_account", SetInstanceAccountReducer),
   __reducerSchema("set_private_writing", SetPrivateWritingReducer),
   __reducerSchema("set_profile", SetProfileReducer),
   __reducerSchema("set_timer", SetTimerReducer),
   __reducerSchema("set_workspace_member", SetWorkspaceMemberReducer),
+  __reducerSchema("stage_portable_import_record", StagePortableImportRecordReducer),
   __reducerSchema("stage_scene_elements", StageSceneElementsReducer),
   __reducerSchema("stage_snapshot_batch", StageSnapshotBatchReducer),
   __reducerSchema("start_voting", StartVotingReducer),

@@ -301,10 +301,143 @@ fn database_content_bytes(ctx: &ReducerContext) -> u64 {
             .map(|a| a.body.len() as u64)
             .sum::<u64>()
 }
+// Initialize before the first tracked mutation so upgrades count legacy content
+// exactly once. This private row and all payload deltas commit or roll back together.
+#[spacetimedb::table(accessor=content_usage)]
+pub struct ContentUsage {
+    #[primary_key]
+    pub id: u8,
+    pub bytes: u64,
+}
+fn content_usage(ctx: &ReducerContext) -> ContentUsage {
+    ctx.db.content_usage().id().find(0).unwrap_or_else(|| {
+        ctx.db.content_usage().insert(ContentUsage {
+            id: 0,
+            bytes: database_content_bytes(ctx),
+        })
+    })
+}
+fn account_content_change(ctx: &ReducerContext, before: u64, after: u64) {
+    let mut usage = content_usage(ctx);
+    usage.bytes = usage
+        .bytes
+        .checked_sub(before)
+        .and_then(|bytes| bytes.checked_add(after))
+        .expect("Content accounting overflow or underflow");
+    ctx.db.content_usage().id().update(usage);
+}
+// All writes to the nine payload tables, even metadata-only updates, use these
+// wrappers. The singleton serializes concurrent writers through transaction retry.
+macro_rules! content_writers {
+    ($table:ident, $row:ty, $insert:ident, $update:ident, $delete:ident, $size:expr) => {
+        #[allow(dead_code)]
+        fn $insert(ctx: &ReducerContext, row: $row) -> $row {
+            let size: fn(&$row) -> u64 = $size;
+            account_content_change(ctx, 0, size(&row));
+            ctx.db.$table().insert(row)
+        }
+        #[allow(dead_code)]
+        fn $update(ctx: &ReducerContext, row: $row) -> $row {
+            let size: fn(&$row) -> u64 = $size;
+            let before = ctx
+                .db
+                .$table()
+                .id()
+                .find(&row.id)
+                .map(|old| size(&old))
+                .expect("Updating missing content row");
+            account_content_change(ctx, before, size(&row));
+            ctx.db.$table().id().update(row)
+        }
+        #[allow(dead_code)]
+        fn $delete(ctx: &ReducerContext, id: impl AsRef<str>) -> bool {
+            let id = id.as_ref().to_string();
+            let size: fn(&$row) -> u64 = $size;
+            if let Some(old) = ctx.db.$table().id().find(&id) {
+                account_content_change(ctx, size(&old), 0);
+                ctx.db.$table().id().delete(id)
+            } else {
+                false
+            }
+        }
+    };
+}
+content_writers!(
+    element,
+    Element,
+    content_insert_element,
+    content_update_element,
+    content_delete_element,
+    |r| r.json.len() as u64
+);
+content_writers!(
+    history,
+    History,
+    content_insert_history,
+    content_update_history,
+    content_delete_history,
+    |r| (r.before_json.len() + r.after_json.len()) as u64
+);
+content_writers!(
+    field_history,
+    FieldHistory,
+    content_insert_field_history,
+    content_update_field_history,
+    content_delete_field_history,
+    |r| r.changes_json.len() as u64
+);
+content_writers!(
+    snapshot,
+    Snapshot,
+    content_insert_snapshot,
+    content_update_snapshot,
+    content_delete_snapshot,
+    |r| r.elements_json.len() as u64
+);
+content_writers!(
+    archive_record,
+    ArchiveRecord,
+    content_insert_archive_record,
+    content_update_archive_record,
+    content_delete_archive_record,
+    |r| r.payload_json.len() as u64
+);
+content_writers!(
+    comment,
+    Comment,
+    content_insert_comment,
+    content_update_comment,
+    content_delete_comment,
+    |r| r.body.len() as u64
+);
+content_writers!(
+    comment_reply,
+    CommentReply,
+    content_insert_comment_reply,
+    content_update_comment_reply,
+    content_delete_comment_reply,
+    |r| r.body.len() as u64
+);
+content_writers!(
+    draft,
+    Draft,
+    content_insert_draft,
+    content_update_draft,
+    content_delete_draft,
+    |r| r.body.len() as u64
+);
+content_writers!(
+    action_item,
+    ActionItem,
+    content_insert_action_item,
+    content_update_action_item,
+    content_delete_action_item,
+    |r| r.body.len() as u64
+);
 fn check_content_budget(ctx: &ReducerContext) -> Result<(), String> {
     let limit = resource_limits(ctx).database_content_bytes;
     if limit != 0 {
-        quota(database_content_bytes(ctx), limit, "Database content bytes")?;
+        quota(content_usage(ctx).bytes, limit, "Database content bytes")?;
     }
     Ok(())
 }
@@ -317,7 +450,9 @@ pub fn refresh_diagnostics(ctx: &ReducerContext) -> Result<(), String> {
         .state()
         .filter(&"pending".to_string())
         .collect();
-    let json = serde_json::json!({"format":1,"sampledAt":now(ctx),"limits":resource_limits(ctx),"usage":{"boards":ctx.db.board().count(),"profiles":ctx.db.profile().count(),"enrollments":ctx.db.enrollment().count(),"workspaces":ctx.db.workspace().count(),"elementsIncludingStagedAndRetired":ctx.db.element().count(),"databaseContentBytes":database_content_bytes(ctx),"historyRows":ctx.db.history().count(),"snapshotMetadataRows":ctx.db.snapshot().count(),"assetBytes":ctx.db.asset().iter().map(|a|a.size).sum::<u64>(),"assetCount":ctx.db.asset().count(),"pendingUploadBytes":ctx.db.asset_upload().iter().filter(|u|u.expires_at>now(ctx)).map(|u|u.size).sum::<u64>(),"pendingArchiveJobs":pending.len(),"pendingArchiveBytes":pending.iter().map(|a|a.size).sum::<u64>(),"oldestPendingArchiveAt":pending.iter().map(|a|a.created_at).min(),"retiredGenerations":ctx.db.scene_generation().iter().filter(|g|g.state=="retired").count(),"stagedGenerations":ctx.db.scene_generation().iter().filter(|g|g.state=="staging").count()},"measurement":"Content bytes exclude table/index/runtime overhead and are not resident memory or disk usage. Measure host RSS and filesystem capacity separately."}).to_string();
+    let measured_content_bytes = database_content_bytes(ctx);
+    let accounted_content_bytes = content_usage(ctx).bytes;
+    let json = serde_json::json!({"format":1,"sampledAt":now(ctx),"limits":resource_limits(ctx),"usage":{"boards":ctx.db.board().count(),"profiles":ctx.db.profile().count(),"enrollments":ctx.db.enrollment().count(),"workspaces":ctx.db.workspace().count(),"elementsIncludingStagedAndRetired":ctx.db.element().count(),"databaseContentBytes":measured_content_bytes,"accountedContentBytes":accounted_content_bytes,"contentAccountingMatches":accounted_content_bytes==measured_content_bytes,"historyRows":ctx.db.history().count(),"snapshotMetadataRows":ctx.db.snapshot().count(),"assetBytes":ctx.db.asset().iter().map(|a|a.size).sum::<u64>(),"assetCount":ctx.db.asset().count(),"pendingUploadBytes":ctx.db.asset_upload().iter().filter(|u|u.expires_at>now(ctx)).map(|u|u.size).sum::<u64>(),"pendingArchiveJobs":pending.len(),"pendingArchiveBytes":pending.iter().map(|a|a.size).sum::<u64>(),"oldestPendingArchiveAt":pending.iter().map(|a|a.created_at).min(),"retiredGenerations":ctx.db.scene_generation().iter().filter(|g|g.state=="retired").count(),"stagedGenerations":ctx.db.scene_generation().iter().filter(|g|g.state=="staging").count()},"measurement":"Content bytes exclude table/index/runtime overhead and are not resident memory or disk usage. Measure host RSS and filesystem capacity separately."}).to_string();
     let row = Diagnostic {
         id: 0,
         json,
@@ -345,3 +480,7 @@ pub fn operator_diagnostics(ctx: &ViewContext) -> Option<Diagnostic> {
     }
     ctx.db.diagnostic().id().find(0)
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "resource_accounting_tests.rs"]
+mod resource_accounting_tests;

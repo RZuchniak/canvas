@@ -2,6 +2,67 @@
 
 Updated December 9, 2026 (America/Toronto). Canvas is a working self-hosted preview. The product plan remains a target, not a completed public-release acceptance record.
 
+## December 9 instant drawing and local boards
+
+- Chromium opened the production build with a fresh browser profile, drew a rectangle, downloaded it, reloaded, and checked the same element. It renamed the drawing, created an empty second board, switched back, and reopened the first board after reload. The browser made no Canvas API request during those actions.
+- A separate Chromium test drew locally and opened **Share a copy**. The disposable SpacetimeDB instance had no board before confirmation, even after the page reloaded. Confirming the displayed destination created the shared copy. Going back to the local board retained the original drawing.
+- The archive unit test checked that an image currently on the board is exported while images from deleted objects and unused files stay local. All 33 frontend unit tests and the TypeScript/Vite build passed.
+- The exact Linux amd64 `0.1.6-preview` archive passed a fresh unattended LAN install in CanvasLab. The only published web listener was the selected private address on TCP 8443. A trusted-CA client loaded the UI and the installer's HTTPS, WebSocket and issuer checks succeeded. An isolated client container exchanged local sign-in credentials and SpacetimeDB verified the resulting token. The fixture stopped after verification. This used virtual interfaces on one Linux host. Joining from a physical phone and automatic discovery were outside the test.
+
+## December 9 backend follow-up
+
+- The existing public deployment at [canvas.robertzuchniak.com](https://canvas.robertzuchniak.com) passed trusted HTTPS, instance discovery and live WebSocket handshake. The module changes below were tested on isolated instances.
+- An optimized Linux WASM build passed the default reducer integration suite on SpacetimeDB 2.12.0. The database-wide quota counter matched an independent scan afterward. An in-place test upgraded the preceding packaged WASM with existing scene, comment and draft data. The first write initialized the counter and applied its delta. An exact-limit write succeeded and an over-limit write rolled back, preserving the previous draft and byte count.
+- The portable-import integration test checked that an organization viewer saw no board, scene or metadata after every intermediate commit. Incomplete finalization and early sharing failed. Complete publication, identical retries and cancellation passed. Chromium locally imported a scene, folder, discussion and action item via the normal file input. That browser fixture contained no images. The production frontend build and all 32 frontend unit tests passed.
+
+The optimized before/after builds ran on the same loopback runtime. Times are p95 from SDK write submission to the last subscriber observing the update. Each ten-writer phase used six bursts of ten writes to separate notes on a fixed ten-note board, with the quota enabled.
+
+| Workload | Previous release | Counter and import changes |
+| --- | ---: | ---: |
+| 25 clients, 10 writers, scene view, no unrelated boards | 94 ms | 47 ms |
+| 25 clients, 10 writers, scene view, 3,000 unrelated elements | 155 ms | 59 ms |
+| 25 clients, 1 writer, 19 board views, no unrelated boards | 89 ms | 67 ms |
+| 25 clients, 10 writers, 19 board views, no unrelated boards | 878 ms | 712 ms |
+| 25 clients, 10 writers, 19 board views, 3,000 unrelated elements | 1,268 ms | 989 ms |
+
+The single-view workload confirms that an installation-wide scan is no longer needed on successful writes. When subscribing to all 19 board views, the quota-off phase still had a 1.12 s p95 after the change, so the quota is insufficient to explain the remaining latency. These are short sequential phases on Windows loopback with one Node SDK process and Linux-built optimized WASM. They exclude browser rendering, the editor's other subscriptions, and network delay. To reproduce, set `CANVAS_LOAD_WASM` to the module path and run `node scripts/subscription-load.mjs`. Add `--board-views` for the 19-view run.
+
+## December 9 interview design review
+
+### Agent-assisted package installation
+
+The locally built Linux amd64 `0.1.5-preview` archive had SHA-256 `768e5a0a04ba7cc2158913fd2ffc96c991f9a2ed51468a78cd73163754651478`. The lab extracted it, found the root operator `AGENTS.md`, verified the bundled image archive, and ran the packaged start command unattended with a private password file. HTTPS, the WebSocket upgrade, first-admin enrollment, and the local issuer's token exchange and database token verification passed. The disposable Compose project used a lab CA, a network alias and a loopback-only port override. It stopped after verification. Public installation by an independent operator remains an acceptance check.
+
+### Follow-up with concurrent subscriptions
+
+The [subscription probe](../scripts/subscription-load.mjs) opens confirmed-read WebSockets with distinct editor identities on a fresh loopback instance. Every client subscribes to the same board-elements view. Writers repeatedly edit separate existing notes on a fixed ten-note board. The measurement ends when the last connected SDK client observes that edit. Single-writer phases used 20 samples and ten-writer phases used 60. Run `node scripts/subscription-load.mjs` from a checkout with installed npm dependencies, the pinned native runtime and compiled debug WASM.
+
+| Connected / writing | Additional private data | Default quota | Median | p95 |
+| --- | --- | --- | ---: | ---: |
+| 1 / 1 | Empty | On | 3.6 ms | 4.2 ms |
+| 25 / 1 | Empty | On | 13.9 ms | 19.5 ms |
+| 25 / 10 | Empty | On | 62.9 ms | 123.1 ms |
+| 25 / 10 | 3,000 elements on six other boards | On | 340.1 ms | 612.5 ms |
+| 25 / 10 | Same | Off | 141.7 ms | 257.7 ms |
+| 25 / 10 | Same | Restored | 299.1 ms | 544.9 ms |
+
+The scene views now authorize each board before reading its elements. Previously they repeated authorization for every returned element. The reducer suite passed after the change. The installation-wide quota count still runs during successful edits. Disabling it in the disposable fixture isolates part of that cost and also removes the storage safeguard. A durable replacement needs transactional byte accounting on every mutation path and initialization from existing installations. These phases also accumulate edit history. All clients shared a Node process, one subscription each, on one Windows machine with debug WASM. The ten-editor browser-render and network-latency targets still need a separate test.
+
+### Editor and single-writer checks
+
+- All 32 frontend unit tests passed. TypeScript and the production frontend build passed. The Rust module built with locked, cached dependencies for WASM. The default reducer integration suite passed against that module on a fresh loopback SpacetimeDB 2.12.0 instance. Checks included guest revocation, independent field edits, same-field conflicts, own-action undo, retry receipts, private ballots and atomic scene activation. [Integration entry point](../scripts/integration.mjs)
+- Two fresh Chromium profiles exercised the object-list regression against a real local database. After invite redemption through the reducer, the guest added a sticky note through the UI. The facilitator saw it appear, opened its text editor by keyboard, and saved new text. The guest saw the saved wording after reload and lost the open board when the invitation was revoked. This check failed on the missing text-edit control before the fix and passed afterward. The production frontend also passed the focused three-session text-lease test. Both runs used preconfigured browser connections. Windows could not launch the native companion for the full image-inclusive browser check. The public deployment and package were outside this rerun. [Object tree](../src/components/ObjectTree.tsx) · [Browser tests](../scripts/browser.spec.ts)
+- A local quota probe timed edits to one text element on Windows using the debug WASM module, one sequential HTTP writer, and the `apply_scene` reducer. Each phase had six warm-up edits and 35 timed edits. After the baseline, six separate boards each received 500 text elements with 900-character bodies through `import_scene`. The tiny target board stayed the same size. Each phase added edit history.
+
+| Phase in run order | Median HTTP edit | p95 HTTP edit |
+| --- | ---: | ---: |
+| Default quota, before loading unrelated boards | 3.4 ms | 4.2 ms |
+| Default quota, six unrelated boards populated | 28.3 ms | 29.2 ms |
+| Same data, installation content quota disabled | 7.2 ms | 7.9 ms |
+| Same data, default quota restored | 33.8 ms | 35.8 ms |
+
+The enable/disable comparison points to the installation-wide content count as a cost on this write path. These timings cover one HTTP request through its response. Measuring committed rendering under concurrent browser subscriptions and realistic network latency remains open. [Quota implementation](../spacetimedb/src/resources.rs) · [Reference-workload targets](product-plan.md)
+
 ## December 9 packaged organization release
 
 - The exact Linux amd64 Canvas 0.1.4 archive was extracted and its bundled images loaded in CanvasLab. `canvas start` created a new organization, passed HTTPS and WebSocket probes, and enrolled a local administrator without a copied browser identity. The local issuer passed redirect allowlisting, PKCE, one-time code exchange, nonce propagation, and SpacetimeDB token verification.
@@ -206,8 +267,8 @@ npx playwright test --project=firefox
 
 ## Limits and release gates
 
-- The Linux container build and Compose cold start passed using a local HTTPS test certificate. Guest-only stopped-volume restore and browser reconnection passed. Public certificate issuance, Keycloak/external OIDC login and provider recovery, and restore onto a different host remain open. Follow [self-hosting](self-hosting.md) on the intended deployment host.
-- The preview migration and rollback passed with two Canvas module builds on the same pinned runtime. A supported release-to-release migration, runtime upgrade and rollback on the deployment host remain open.
+- Public certificate issuance and two-profile collaboration passed on the native VPS. Keycloak login and packaged local sign-in passed under lab HTTPS. A separate native fixture restored on a second physical host. Remaining checks include collaboration from independent client networks and restoring the identity provider alongside Canvas. [December 6 recovery evidence](#december-6-identity-workshops-and-off-host-restore)
+- The packaged upgrade to 0.1.4 passed on SpacetimeDB 2.12.0. Runtime-version upgrades and a packaged rollback rehearsal on the intended deployment host remain open.
 - Native Rust SDK `test-utils` module tests remain unexecuted for the dependency/toolchain reasons above. The current module has a successful WASM compilation and real-runtime integration coverage.
 - Earlier loopback-only measurements used 500 objects, 30 HTTP commits and second-user reads: scene import 64 ms, commit p50 33 ms and p95/max 36 ms. This is an informal development sample, not the product plan's reference-host benchmark, ten-editor load test, WAN latency or an SLA.
 - No full accessibility, tablet/touch, browser-matrix, long-running workshop, disk-full/crash, account recovery, load-capacity or security audit is claimed. Disk archival, conservative orphan cleanup and content-budget diagnostics are implemented; actual memory/disk growth and long-window retention still need measurement. Repeated guest identities consume resources and do not provide one-person-one-vote admission.
@@ -215,4 +276,3 @@ npx playwright test --project=firefox
 - Archive v2 retains discussion bodies/order and resolution; imports create new IDs and author all restored discussion records as the importing identity. V1-only clients must be upgraded to read v2 archives. The current reader accepts both versions. Hidden server scene generations activate atomically. Discussion/action imports still follow scene activation in separate transactions; full portable-metadata staging or destination quarantine remains implementation work.
 - Review the [product plan](product-plan.md) against the UI before public-release claims. Focused tests do not accept the entire plan.
 - Review [NOTICE](../NOTICE) and [licenses](../licenses/) before redistribution. The server uses BSL 1.1. TypeScript package metadata declares ISC while its shipped 2.12.0 notice contains BSL; preserve the shipped text and resolve the discrepancy with upstream. Container contents/digests and a full redistribution license review remain release work.
-- Application files remain untracked in this newly initialized repository. `git diff --check` alone cannot review untracked source; runtime data, credentials, dependencies and build outputs are excluded from Git status and Docker context.

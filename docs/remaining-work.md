@@ -1,6 +1,6 @@
 # Product-plan audit
 
-Reviewed November 1, 2026 against [the product plan](product-plan.md). This separates working preview features from requirements still to implement and acceptance checks still to run. It is not a public-release acceptance certificate.
+The preview feature inventory below dates to November 1, 2026. The release and acceptance gaps were updated December 9 against the [product plan](product-plan.md) and [verification record](verification.md).
 
 ## Working preview features
 
@@ -18,7 +18,7 @@ Reviewed November 1, 2026 against [the product plan](product-plan.md). This sepa
 - Immutable disk archives for retained history, checkpoints and retired generations. A dedicated storage identity acknowledges synced/checksummed files before database pruning; staged checkpoint readers pin source data, and retired generations have a 24-hour recovery watermark. Cold checkpoints restore through the normal staged path.
 - Operator-controlled installation, account, board, discussion, upload and content budgets, plus private diagnostic samples and resource-policy administration. Content-byte accounting is separate from actual process memory and disk measurements.
 - Server-reserved uploads and a conservative abandoned-upload collector. Cleanup claims create tombstones before deleting old UUID-named files; fresh, active and registered files are retained, including images used by history/archives.
-- A self-hosted private reporting form, administrator-only inbox, retry-safe receipts, bounded submissions/storage, explicit close/download/delete controls and backup coverage. Network deployment requires HTTPS; that deployment check remains pending.
+- A self-hosted private reporting form, administrator-only inbox, retry-safe receipts, bounded submissions/storage, explicit close/download/delete controls and backup coverage.
 - Native development tooling, a Compose configuration, optional Keycloak/OIDC configuration, stopped-copy native recovery rehearsal, and Docker backup/restore validation tools.
 
 Recent changes close the missing threaded-reply and server-clock gaps and complete the four-quadrant impact/effort template. Archive v2 carries nested replies; current imports also accept v1. Imported comments/replies are new records authored by the importing identity, rather than impersonating the original users. See [verification](verification.md) for actual checks and limits.
@@ -27,17 +27,17 @@ Recent changes close the missing threaded-reply and server-clock gaps and comple
 
 | Area | Remaining work |
 | --- | --- |
-| Packaging and maintenance | Establish versioned release images/manifests, an earlier-release migration fixture and rollback evidence, and dependency/license update and redistribution review. First-admin provisioning, invite-only Compose defaults and the instance security-reporting process are implemented; Docker/OIDC/HTTPS deployment still needs validation. An upstream maintainer reporting channel must be established before an upstream public release. |
-| Complete portable import | Scene activation is atomic, but imported discussion and action records are subsequently created in separate transactions. Extend staging or quarantine the destination until all portable metadata is ready so interrupted imports cannot expose an incomplete restored board. |
+| Packaging and maintenance | The versioned Linux amd64 package passed fresh install and a backup-backed upgrade to 0.1.4 in the lab. Rehearse a packaged rollback and a database runtime upgrade, complete dependency and redistribution review, and establish the upstream maintainer reporting channel. |
+| Interrupted import recovery | The updated backend keeps unfinished destinations visible only to the importer and publishes the board after verifying scene, asset and metadata counts. Cancellation keeps the destination private. The remaining work is an operator cleanup or user resume flow for interrupted imports and their retained assets. |
 
 ## Acceptance work still required
 
-- Validate public DNS and certificate issuance plus bundled and external OIDC on the deployment host. The Linux guest-only Compose cold start, invite-only enrollment and HTTPS/WebSocket forwarding passed in a local lab with a test CA.
-- Repeat the [passed stopped-volume Docker recovery](verification.md#november-10-compose-backup-and-cold-recovery) on a separate host and include the identity provider. The single-host guest drill preserved keys, identities, operator policy, grants, assets and archives, and a live browser resumed editing.
-- Upgrade an earlier supported release fixture and rehearse rollback on Linux/Docker. The [native preview drill](verification.md#november-10-preview-upgrade-and-rollback) already verified preservation and rollback across two module builds on the pinned runtime.
+- Exercise organization sign-in and collaboration from two independent client networks. Public HTTPS passed on the native VPS and both packaged local login and Keycloak login passed in lab browsers.
+- Recover the organization and identity provider together on a second host. A [native fixture restored across hosts](verification.md#december-6-identity-workshops-and-off-host-restore) and the packaged upgrade restored local account data in the lab.
+- Rehearse rollback of a packaged release on the deployment host. The [native preview drill](verification.md#november-10-preview-upgrade-and-rollback) verified rollback across two module builds on the pinned runtime.
 - Resolve the native SDK `test-utils` dependency/toolchain failures or execute these tests on a compatible supported toolchain. Current WASM compilation and real-runtime integration pass.
 - Run five-person hour-long collaboration and a ten-person retrospective; return the next day and verify saved work and exports.
-- Measure the specified 10-editor/25-client load, 2,000/5,000-object scenes, 100 ms RTT, rendering frame times, committed-render latency, memory and archive/history growth on the named Linux reference host.
+- Measure the specified 10-editor/25-client load, 2,000/5,000-object scenes, 100 ms RTT, rendering frame times, committed-render latency, memory and archive/history growth on the named Linux reference host. The optimized module removes the write-time quota scan. Subscribing to the editor's full board view set still costs more than subscribing to scene elements alone. Measure each view and move panel-only views to on-demand subscriptions where the UI permits. [Benchmarks](verification.md#december-9-backend-follow-up)
 - Complete Firefox/Safari and tablet/touch checks, a full keyboard/accessibility review, security testing, and crash/disk-full/account-recovery drills. Chromium smoke coverage does not establish these.
 
-The next implementation priorities are complete portable-import staging, release packaging, and capacity and recovery tooling. Stage activation, cold storage, upload cleanup, reporting and quota rollback have isolated real-runtime coverage. The project now has a Debian WSL Docker lab for deployment testing. Long-window retention, measured memory and disk growth, and supported release migrations remain release gates.
+The next implementation priorities are subscription fan-out, interrupted-import cleanup, and capacity and recovery tooling. Stage activation, cold storage, upload cleanup, reporting and quota rollback have isolated real-runtime coverage. Long-window retention and measured memory and disk growth remain release gates.

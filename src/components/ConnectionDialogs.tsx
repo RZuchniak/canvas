@@ -78,6 +78,15 @@ export function InstanceConnectionGuide({
               After connecting, the installer may ask for your identity. Find it
               under Connection settings, with Advanced settings switched on.
             </p>
+            <details>
+              <summary>Share on the same network</summary>
+              <p>
+                From an unpacked Linux release, run{" "}
+                <code>./canvas start --lan YOUR_LAN_IP</code>. On each device,
+                trust the certificate the command exports and open its printed
+                link.
+              </p>
+            </details>
           </section>
           <div className="modal-footer">
             <button
@@ -171,6 +180,7 @@ export function ConnectionDialog({
   actions,
   settings,
   onGuide,
+  onLocal,
   onAccount,
   onClose,
   landing = false,
@@ -182,6 +192,7 @@ export function ConnectionDialog({
   actions: CanvasActions;
   settings: boolean;
   onGuide: () => void;
+  onLocal?: () => void;
   onAccount?: () => void;
   onClose: () => void;
   landing?: boolean;
@@ -373,6 +384,11 @@ export function ConnectionDialog({
           </button>
           <span>Saved instances and AI credits</span>
         </p>
+      )}
+      {landing && onLocal && (
+        <button className="text-button" type="button" onClick={onLocal}>
+          Back to local board
+        </button>
       )}
       {online && !landing && (
         <div className="modal-footer">

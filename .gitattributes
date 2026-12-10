@@ -1,5 +1,6 @@
 * text=auto
 *.sh text eol=lf
+/canvas text eol=lf
 Dockerfile text eol=lf
 *.yaml text eol=lf
 deploy/Caddyfile text eol=lf

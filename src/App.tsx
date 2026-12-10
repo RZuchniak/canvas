@@ -306,7 +306,15 @@ function readInvitation() {
     return { invite: null, error: (error as Error).message };
   }
 }
-export function App() {
+export function App({
+  localArchive,
+  onLocalArchiveCopied,
+  onOpenLocal,
+}: {
+  localArchive?: File | null;
+  onLocalArchiveCopied?: () => void;
+  onOpenLocal?: () => void;
+} = {}) {
   const { state, actions } = useCanvas();
   const account = useCanvasAccount();
   const [accountOpen, setAccountOpen] = useState<
@@ -442,6 +450,11 @@ export function App() {
     state.organizationMember && !state.selectedWorkspaceId;
   const canCreateBoards =
     state.status === "online" && !!state.admission?.admitted;
+  const canCopyLocalBoard =
+    canCreateBoards &&
+    !!state.displayName &&
+    !invitation &&
+    !showConnectionGuide;
   const openInvitation = (value: string) => {
     const url = URL.parse(value);
     if (url && parseInstanceInvite(url.hash)) {
@@ -678,6 +691,16 @@ export function App() {
                   />
                 </nav>
                 <div className="sidebar-bottom">
+                  {onOpenLocal && (
+                    <button
+                      className="nav-item"
+                      onClick={onOpenLocal}
+                      disabled={busy}
+                    >
+                      <FileInput size={19} />
+                      Local board
+                    </button>
+                  )}
                   <button
                     className="profile-row"
                     aria-label="Profile and connection settings"
@@ -1322,11 +1345,57 @@ export function App() {
           behindDialog={!!invitation || showAccount || showConnectionGuide}
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
+          onLocal={localArchive ? undefined : onOpenLocal}
           onAccount={
             account.capability ? () => setAccountOpen("account") : undefined
           }
           onClose={() => setSettings(false)}
         />
+      )}
+      {localArchive && !invitation && !showConnectionGuide && !showAccount && (
+        <section className="local-copy-panel" aria-label="Copy local board">
+          <div>
+            <strong>Copy local board</strong>
+            <p>
+              {canCopyLocalBoard
+                ? `Save a copy on ${state.instance?.origin || state.endpoint}. Your local board stays on this device.`
+                : "Connect to a server where you can create boards to make a shared copy."}
+            </p>
+          </div>
+          <div className="local-copy-actions">
+            <button
+              className="button"
+              onClick={openConnectionGuide}
+              disabled={busy}
+            >
+              {canCopyLocalBoard
+                ? "Choose another server"
+                : "Connect to a server"}
+            </button>
+            {canCopyLocalBoard && (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const id = await actions.importBoard(localArchive);
+                    actions.selectBoard(id);
+                    onLocalArchiveCopied?.();
+                  })
+                }
+              >
+                {busy ? "Copying…" : "Copy to server"}
+              </button>
+            )}
+            <button
+              className="text-button"
+              disabled={busy}
+              onClick={onOpenLocal}
+            >
+              Back to local board
+            </button>
+          </div>
+        </section>
       )}
       {!invitation && showConnectionGuide && (
         <InstanceConnectionGuide

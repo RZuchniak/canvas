@@ -61,7 +61,7 @@ export function instanceOrigin(address: string) {
     !url ||
     !safeWebUrl(url) ||
     url.pathname !== "/" ||
-    url.search ||
+    (url.search && url.search !== "?mode=shared") ||
     url.hash
   )
     throw new Error(

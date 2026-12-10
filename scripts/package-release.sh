@@ -21,9 +21,10 @@ trap 'rm -rf -- "$stage"' EXIT
 directory="$stage/canvas-$version"
 mkdir -p "$directory/scripts"
 install -m 0755 canvas "$directory/canvas"
-cp compose.yaml LICENSE NOTICE "$directory/"
+cp compose.yaml compose.lan.yaml LICENSE NOTICE "$directory/"
+cp deploy/operator-AGENTS.md "$directory/AGENTS.md"
 cp -R deploy licenses docs "$directory/"
-cp scripts/{install.sh,backup.py,restore.py} "$directory/scripts/"
+cp scripts/{install.sh,install-lan.sh,backup.py,restore.py} "$directory/scripts/"
 printf '%s\n' "$version" > "$directory/VERSION"
 images=("canvas-database:$version" "canvas-web:$version" "canvas-organization-auth:$version" caddy:2.10.2-alpine alpine:3.22.2)
 for reference in "${images[@]}"; do

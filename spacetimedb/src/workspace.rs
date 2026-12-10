@@ -445,6 +445,9 @@ pub fn recover_workspace_board(
     board_id: String,
     new_owner: Identity,
 ) -> Result<(), String> {
+    if import_pending(ctx, &board_id) {
+        return Err("Unfinished imports cannot be recovered or published by another member".into());
+    }
     let workspace_id = board_workspace_id(ctx, &board_id);
     workspace_access(ctx, &workspace_id, true)?;
     if ctx
@@ -731,6 +734,9 @@ pub fn workspace_orphan_boards(ctx: &ViewContext) -> Vec<OrphanBoardView> {
     }) {
         for link in ctx.db.board_workspace().workspace_id().filter(&w.id) {
             if let Some(b) = ctx.db.board().id().find(link.board_id) {
+                if import_pending_view(ctx, &b.id) {
+                    continue;
+                }
                 let departed = ctx
                     .db
                     .workspace_member()

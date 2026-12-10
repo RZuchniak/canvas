@@ -70,10 +70,10 @@ const firstLine = (text: string) =>
 function build(elements: readonly TreeElement[]) {
   const live = elements.filter((e) => !e.isDeleted);
   const byId = new Map(live.map((e) => [e.id, e]));
-  const labels = new Map<string, string>();
+  const labels = new Map<string, TreeElement>();
   for (const e of live)
-    if (e.containerId && byId.has(e.containerId) && e.text)
-      labels.set(e.containerId, firstLine(e.text));
+    if (e.type === "text" && e.containerId && byId.has(e.containerId))
+      labels.set(e.containerId, e);
   const shown = live.filter(
     (e) =>
       !(e.containerId && byId.has(e.containerId)) &&
@@ -119,19 +119,18 @@ function build(elements: readonly TreeElement[]) {
   return { frameNodes, loose, labels, total: live.length };
 }
 
-function labelOf(e: TreeElement, labels: Map<string, string>, index = 0) {
+function labelOf(e: TreeElement, labels: Map<string, TreeElement>, index = 0) {
   if (e.type === "frame" || e.type === "magicframe")
     return e.name?.trim() || `Frame ${index + 1}`;
   if (e.type === "text") return firstLine(e.text || "") || "Empty text";
-  return labels.get(e.id) || KIND[e.type] || e.type;
+  return firstLine(labels.get(e.id)?.text || "") || KIND[e.type] || e.type;
 }
 
-function groupLabel(n: Extract<Node, { kind: "group" }>, labels: Map<string, string>) {
+function groupLabel(n: Extract<Node, { kind: "group" }>, labels: Map<string, TreeElement>) {
   const walk = (list: Node[]): string => {
     for (const c of list) {
       if (c.kind === "el") {
-        const l =
-          c.el.type === "text" ? firstLine(c.el.text || "") : labels.get(c.el.id);
+        const l = firstLine((c.el.type === "text" ? c.el : labels.get(c.el.id))?.text || "");
         if (l) return l;
       } else if (c.kind === "group") {
         const l = walk(c.children);
@@ -177,6 +176,7 @@ export function ObjectTree({
     const pad = { "--depth": depth } as React.CSSProperties;
     if (n.kind === "el") {
       const Icon = ICONS[n.el.type] || Square;
+      const boundText = labels.get(n.el.id);
       return (
         <li key={n.el.id}>
           <div
@@ -190,11 +190,12 @@ export function ObjectTree({
             >
               <Icon size={15} className="tree-icon" />
               <span className="tree-label">{labelOf(n.el, labels)}</span>
-              {n.el.type !== "text" && labels.has(n.el.id) && (
+              {boundText?.text && (
                 <span className="tree-meta">{KIND[n.el.type]}</span>
               )}
             </button>
             {extra?.(n.el)}
+            {boundText && extra?.(boundText)}
           </div>
         </li>
       );

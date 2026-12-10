@@ -1,8 +1,18 @@
 # Canvas
 
-A self-hosted collaborative whiteboard preview built with React, Excalidraw 0.18.1, a Rust SpacetimeDB 2.12.0 module, and a Rust Axum companion. Boards and permissions are authoritative on the server. Image bytes stay in a local filesystem volume. No cloud account or paid service is required.
+Canvas is a self-hosted whiteboard for small teams. A facilitator can run a retrospective, invite a guest to edit and vote, and reopen the decisions and action items on the team's own server.
+
+React and Excalidraw 0.18.1 handle drawing. A Rust module on SpacetimeDB 2.12.0 checks permissions and commits edits, undo history, and retry receipts together. Browsers subscribe to the committed board state, so operators can run live collaboration without a separate cache or broadcast service. A Rust Axum companion serves private images from a filesystem volume. No cloud account or paid service is required.
 
 The working flows include private boards, workspaces and named member invitations, object editing with field-aware conflicts and own-action undo/redo, board grants and guest invitations, threaded comments, checkpoints, server-clock workshops, authenticated images, and versioned board archive import/export. Large scenes activate through hidden staged generations; immutable history/checkpoints archive to disk before pruning. Instance administrators control admission and resource limits and review the private reporting inbox. This is a working preview; the [product plan](docs/product-plan.md) describes the broader public-release goal. See the [remaining-work audit](docs/remaining-work.md) and [verification record](docs/verification.md) before relying on it for production workshops.
+
+## Draw first, share when ready
+
+In this build, a new visitor can open the home page and start drawing. Name, create and switch between local boards in the toolbar. Drawings and images autosave in this browser's IndexedDB. Download a portable copy to keep it outside browser storage. **Connect or join** opens the shared workspace, where you can connect to an instance or use a guest invitation. **Share a copy** lets you choose an instance and confirm where the board will be uploaded. The local original stays in your browser.
+
+For a workshop on the same network, start an unpacked Linux release with `./canvas start --lan YOUR_LAN_IP`. Trust the exported certificate on participating devices and use the printed link. [Same-LAN setup](docs/self-hosting.md#same-lan-host)
+
+A fresh build includes this flow. The existing public deployment uses its previously deployed version until upgraded.
 
 ## Run locally on Windows
 
@@ -15,13 +25,17 @@ npm run build:all
 npm run dev:stack
 ```
 
-Open **http://127.0.0.1:5173**. Keep the terminal open; Ctrl+C stops the local processes. For a later session, run `npm run dev:stack` again. Database data, JWT signing keys, publisher credentials and image files remain in `work/`; preserve the entire directory when moving this development installation. If another stack already uses the database port, startup refuses to attach to it. A normal UI-only Vite session remains available as `npm run dev` when database/companion are already running.
+Open [the drawing page](http://127.0.0.1:5173/) or go straight to [the shared workspace](http://127.0.0.1:5173/?mode=shared). Keep the terminal open; Ctrl+C stops the local processes. For a later session, run `npm run dev:stack` again. Database data, JWT signing keys, publisher credentials and image files remain in `work/`; preserve the entire directory when moving this development installation. If another stack already uses the database port, startup refuses to attach to it. `npm run dev` can serve the drawing page without starting the backend.
 
 `build:all` builds debug Rust WASM/companion, regenerates TypeScript bindings, bundles fonts locally, typechecks and builds the UI. Debug is intentional for the verified native Windows path. Release container builds use pinned Rust1.99.1 on Linux. Existing keys and publisher identity are reused, and publishing always uses `--delete-data=never`.
 
 ## Install an organization
 
-On a Linux amd64 host with Docker Compose, point a hostname at the server, extract the versioned Canvas release, then run `./canvas start canvas.example.org`. The command loads the bundled images, starts Canvas, checks HTTPS and WebSockets, and prompts for the first administrator’s local credentials. [Packaged install and upgrades](docs/self-hosting.md#versioned-linux-package)
+To open the existing Canvas deployment, visit [canvas.robertzuchniak.com](https://canvas.robertzuchniak.com). The install command below is for provisioning a separate organization on its own Linux host and DNS name.
+
+On a Linux amd64 host with Docker Compose, point a hostname at the server, extract the versioned Canvas release, then run `./canvas start YOUR_HOSTNAME`. Use the DNS name you configured. The command loads the bundled images, starts Canvas, checks HTTPS and WebSockets, and prompts for the first administrator’s local credentials. [Packaged install and upgrades](docs/self-hosting.md#versioned-linux-package)
+
+You can hand the unpacked release to an agent on the host. Give it the package directory, hostname, administrator username, and path to a private password file. The package includes an `AGENTS.md` that uses the same installer unattended and explains how to verify the result. [Instructions shipped with the release](deploy/operator-AGENTS.md)
 
 ## Docker deployment from source
 

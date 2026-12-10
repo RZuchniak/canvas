@@ -255,7 +255,7 @@ pub fn stage_scene_elements(
         if g.received_count > g.expected_count || g.bytes > resource_limits(ctx).scene_bytes {
             return Err("Staged generation exceeds its count or 8 MiB limit".into());
         }
-        ctx.db.element().insert(Element {
+        content_insert_element(ctx, Element {
             id: physical,
             element_id: e.id,
             board_id: board_id.clone(),
@@ -402,7 +402,7 @@ pub fn activate_scene_generation(
         .filter(|c| !c.element_id.is_empty() && !live.contains(&c.element_id))
     {
         c.element_id.clear();
-        ctx.db.comment().id().update(c);
+        content_update_comment(ctx, c);
     }
     g.state = "active".into();
     ctx.db.scene_generation().id().update(g);
@@ -589,7 +589,7 @@ fn collect_staging(ctx: &ReducerContext) {
         let done = elements.len() < 250;
         for e in elements {
             ctx.db.element_fields().id().delete(&e.id);
-            ctx.db.element().id().delete(e.id);
+            content_delete_element(ctx, e.id);
         }
         if done && g.created_at < now(ctx) - DAY {
             ctx.db.scene_generation().id().delete(g.id);

@@ -137,7 +137,7 @@ fi
 if [ "$frontend" != disabled ]; then
     echo "Open $frontend, select Connect to an instance, then I have a server address. Enter $public_url."
 else
-    echo "Open $public_url to create your browser identity."
+    echo "Open $public_url/?mode=shared to create your browser identity."
 fi
 echo 'Open Connection settings, expand Advanced connection settings, and copy Your identity.'
 if [ -t 0 ]; then

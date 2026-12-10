@@ -1,0 +1,9 @@
+services:
+  database:
+    environment:
+      SSL_CERT_FILE: /run/canvas/lan-root.crt
+    volumes:
+      - ./work/canvas-lan-root.crt:/run/canvas/lan-root.crt:ro
+  proxy:
+    ports: !override
+      - ${CANVAS_BIND}:8443:443

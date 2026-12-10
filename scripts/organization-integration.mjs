@@ -171,6 +171,157 @@ assert.deepEqual(
   await query(winner, `SELECT role FROM my_boards WHERE id = '${future}'`),
   [["viewer"]],
 );
+
+if (process.env.CANVAS_TEST_PORTABLE_IMPORT === "1") {
+  const board = randomUUID(),
+    generation = randomUUID();
+  const hidden = async () => {
+    assert.deepEqual(
+      await query(winner, `SELECT id FROM my_boards WHERE id = '${board}'`),
+      [],
+    );
+    for (const view of [
+      "board_elements",
+      "board_comments",
+      "board_comment_replies",
+      "board_action_items",
+      "board_assets",
+    ]) {
+      assert.deepEqual(
+        await query(
+          winner,
+          `SELECT * FROM ${view} WHERE board_id = '${board}'`,
+        ),
+        [],
+      );
+    }
+  };
+  await call(admin, "begin_portable_import", [
+    board,
+    workspace,
+    "Imported retro",
+    1,
+    0,
+    1,
+    1,
+    1,
+  ]);
+  await hidden();
+  await call(
+    admin,
+    "create_invite",
+    [board, randomUUID(), randomToken(), "editor", 1],
+    false,
+  );
+  await call(winner, "finalize_portable_import", [board], false);
+  const [[revision]] = await query(
+    admin,
+    `SELECT revision FROM my_boards WHERE id = '${board}'`,
+  );
+  await call(admin, "begin_scene_generation", [
+    board,
+    generation,
+    revision,
+    1,
+    "Import test",
+  ]);
+  await call(admin, "stage_scene_elements", [
+    board,
+    generation,
+    [{ id: "note", json: '{"id":"note","type":"text","text":"Decision"}' }],
+  ]);
+  await call(admin, "activate_scene_generation", [
+    board,
+    generation,
+    randomUUID(),
+    Date.now(),
+  ]);
+  await call(admin, "finalize_portable_import", [board], false);
+  await hidden();
+  const commentId = randomUUID();
+  const comment = {
+    body: "Decision thread",
+    x: 1,
+    y: 2,
+    elementId: "note",
+    resolved: true,
+    replies: ["Confirmed"],
+  };
+  const stage = (id, kind, value, ok = true) =>
+    call(
+      admin,
+      "stage_portable_import_record",
+      [board, id, kind, JSON.stringify(value)],
+      ok,
+    );
+  await stage(commentId, "comment", comment);
+  await stage(commentId, "comment", comment);
+  await stage(
+    commentId,
+    "comment",
+    { ...comment, body: "Different retry" },
+    false,
+  );
+  await hidden();
+  await call(admin, "finalize_portable_import", [board], false);
+  await stage(randomUUID(), "action", {
+    body: "Rehearse rollback",
+    assignee: "Alex",
+    done: true,
+  });
+  await hidden();
+  await call(admin, "finalize_portable_import", [board]);
+  await call(admin, "finalize_portable_import", [board]);
+  await stage(commentId, "comment", comment);
+  await call(admin, "cancel_portable_import", [board], false);
+  assert.deepEqual(
+    await query(winner, `SELECT role FROM my_boards WHERE id = '${board}'`),
+    [["viewer"]],
+  );
+  assert.deepEqual(
+    await query(
+      winner,
+      `SELECT body FROM board_comments WHERE board_id = '${board}'`,
+    ),
+    [["Decision thread"]],
+  );
+  assert.deepEqual(
+    await query(
+      winner,
+      `SELECT body FROM board_comment_replies WHERE board_id = '${board}'`,
+    ),
+    [["Confirmed"]],
+  );
+  assert.deepEqual(
+    await query(
+      winner,
+      `SELECT body,done FROM board_action_items WHERE board_id = '${board}'`,
+    ),
+    [["Rehearse rollback", true]],
+  );
+  await call(admin, "archive_board", [board, true]);
+  const abandoned = randomUUID();
+  await call(admin, "begin_portable_import", [
+    abandoned,
+    workspace,
+    "Cancelled retro",
+    1,
+    0,
+    0,
+    0,
+    0,
+  ]);
+  await call(admin, "cancel_portable_import", [abandoned]);
+  await call(admin, "cancel_portable_import", [abandoned]);
+  await call(admin, "finalize_portable_import", [abandoned], false);
+  assert.deepEqual(
+    await query(winner, `SELECT id FROM my_boards WHERE id = '${abandoned}'`),
+    [],
+  );
+  console.log(
+    "PASS: portable imports stay private from organization viewers until complete, and publication retries are safe.",
+  );
+}
 const boardToken = randomToken();
 await call(admin, "create_invite", [
   teamBoard,

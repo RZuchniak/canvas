@@ -67,7 +67,7 @@ fn queue_archive(
         return;
     }
     let payload_json = payload.to_string();
-    ctx.db.archive_record().insert(ArchiveRecord {
+    content_insert_archive_record(ctx, ArchiveRecord {
         id,
         board_id: board_id.into(),
         kind: kind.into(),
@@ -189,7 +189,7 @@ pub fn acknowledge_archive(
     // Only the narrowly provisioned disk worker can attest fsync + checksum readback.
     record.state = "durable".into();
     record.payload_json.clear();
-    ctx.db.archive_record().id().update(record);
+    content_update_archive_record(ctx, record);
     Ok(())
 }
 #[spacetimedb::reducer]
@@ -222,8 +222,8 @@ fn collect_archives(ctx: &ReducerContext) {
         }
         match record.kind.as_str() {
             "history" => {
-                ctx.db.field_history().id().delete(&record.source_id);
-                ctx.db.history().id().delete(&record.source_id);
+                content_delete_field_history(ctx, &record.source_id);
+                content_delete_history(ctx, &record.source_id);
             }
             "snapshot" => {
                 let pinned = ctx
@@ -241,7 +241,7 @@ fn collect_archives(ctx: &ReducerContext) {
                 }
                 if let Some(mut s) = ctx.db.snapshot().id().find(&record.source_id) {
                     s.elements_json.clear();
-                    ctx.db.snapshot().id().update(s);
+                    content_update_snapshot(ctx, s);
                 }
             }
             "generation" => {
@@ -262,7 +262,7 @@ fn collect_archives(ctx: &ReducerContext) {
                     let complete = elements.len() < 250;
                     for e in elements {
                         ctx.db.element_fields().id().delete(&e.id);
-                        ctx.db.element().id().delete(e.id);
+                        content_delete_element(ctx, e.id);
                     }
                     if !complete {
                         continue;
@@ -275,7 +275,7 @@ fn collect_archives(ctx: &ReducerContext) {
             _ => continue,
         }
         record.state = "pruned".into();
-        ctx.db.archive_record().id().update(record);
+        content_update_archive_record(ctx, record);
         // One bounded deletion batch per scheduler transaction.
         break;
     }

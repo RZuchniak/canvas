@@ -188,6 +188,12 @@ export const CommentReply = __t.object("CommentReply", {
 });
 export type CommentReply = __Infer<typeof CommentReply>;
 
+export const ContentUsage = __t.object("ContentUsage", {
+  id: __t.u8(),
+  bytes: __t.u64(),
+});
+export type ContentUsage = __Infer<typeof ContentUsage>;
+
 export const Diagnostic = __t.object("Diagnostic", {
   id: __t.u8(),
   json: __t.string(),
@@ -420,6 +426,28 @@ export const OrphanBoardView = __t.object("OrphanBoardView", {
   ownerId: __t.identity(),
 });
 export type OrphanBoardView = __Infer<typeof OrphanBoardView>;
+
+export const PortableImport = __t.object("PortableImport", {
+  boardId: __t.string(),
+  actor: __t.identity(),
+  expectedElements: __t.u32(),
+  expectedAssets: __t.u32(),
+  expectedComments: __t.u32(),
+  expectedReplies: __t.u32(),
+  expectedActions: __t.u32(),
+  comments: __t.u32(),
+  replies: __t.u32(),
+  actions: __t.u32(),
+  published: __t.bool(),
+});
+export type PortableImport = __Infer<typeof PortableImport>;
+
+export const PortableImportRecord = __t.object("PortableImportRecord", {
+  id: __t.string(),
+  boardId: __t.string(),
+  digest: __t.string(),
+});
+export type PortableImportRecord = __Infer<typeof PortableImportRecord>;
 
 export const Presence = __t.object("Presence", {
   id: __t.string(),

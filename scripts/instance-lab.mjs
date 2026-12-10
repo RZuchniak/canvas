@@ -625,7 +625,9 @@ try {
     connect: a.origin,
     id: a.id,
   }).toString();
-  await owner.goto(remoteSharing ? setupLink.toString() : frontend);
+  const sharedHome = new URL(frontend);
+  sharedHome.searchParams.set("mode", "shared");
+  await owner.goto(remoteSharing ? setupLink.toString() : sharedHome.href);
   await connect(owner, a, "Owner A", remoteSharing);
   await owner
     .getByRole("button", { name: "Connection settings", exact: true })
@@ -664,7 +666,7 @@ try {
   const upload = await uploaded;
   assert.ok(upload.ok(), `Image upload: ${upload.status()}`);
   const asset = await upload.json();
-  await expect(owner.locator(".save-state")).toHaveText("All changes saved");
+  await expect(owner.locator(".save-state.is-saved")).toBeVisible();
   await owner.getByRole("button", { name: "Share", exact: true }).click();
   await owner.getByLabel("Invitation role").selectOption("editor");
   await owner.getByRole("button", { name: "Create link", exact: true }).click();
@@ -695,7 +697,7 @@ try {
     await newGuest.close();
   }
 
-  await guest.goto(frontend);
+  await guest.goto(sharedHome.href);
   await connect(guest, b, "Guest B");
   await createBoard(guest, "Backend B private board");
   const bToken = await tokenFor(guest, b);

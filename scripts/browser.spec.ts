@@ -8,6 +8,111 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 const endpoint = "http://127.0.0.1:3000";
 const database = "canvas";
+
+async function drawLocalRectangle(page: import("@playwright/test").Page) {
+  const drawing = page.getByRole("region", { name: "Drawing board" });
+  await expect(drawing).toBeVisible();
+  const canvas = drawing.locator("canvas.interactive");
+  await canvas.click({ position: { x: 170, y: 210 } });
+  await page.keyboard.press("2");
+  await expect(page.getByTestId("toolbar-rectangle")).toBeChecked();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + 300, box.y + 250);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 450, box.y + 340, { steps: 8 });
+  await page.mouse.up();
+}
+
+test("a fresh visitor draws and reloads a board without a server", async ({
+  page,
+}) => {
+  const apiRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") || path.startsWith("/v1/"))
+      apiRequests.push(path);
+  });
+  await page.goto("http://127.0.0.1:5173/");
+  const drawing = page.getByRole("region", { name: "Drawing board" });
+  await drawLocalRectangle(page);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Saved in this browser" }),
+  ).toBeVisible();
+  const download = async () => {
+    const event = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download board" }).click();
+    return JSON.parse(await readFile((await (await event).path())!, "utf8"));
+  };
+  const drawn = await download();
+  expect(drawn.elements).toHaveLength(1);
+  await page.reload();
+  await expect(drawing).toBeVisible();
+  const restored = await download();
+  expect(restored.elements.map(({ id }: { id: string }) => id)).toEqual(
+    drawn.elements.map(({ id }: { id: string }) => id),
+  );
+  const title = page.getByRole("textbox", { name: "Board title" });
+  await title.fill("Sprint notes");
+  await page.getByRole("button", { name: "Create a new local board" }).click();
+  await expect(title).not.toHaveValue("Sprint notes");
+  expect((await download()).elements).toEqual([]);
+  await page
+    .getByRole("combobox", { name: "Switch local board" })
+    .selectOption({ label: "Sprint notes" });
+  await expect(title).toHaveValue("Sprint notes");
+  expect((await download()).elements).toHaveLength(1);
+  await page.reload();
+  await expect(title).toHaveValue("Sprint notes");
+  expect(apiRequests).toEqual([]);
+});
+
+test("a local board is copied only after the user confirms the server", async ({
+  page,
+}) => {
+  const owner = await actor("Local board owner");
+  await page.addInitScript(
+    ({ owner, endpoint, database }) => {
+      localStorage.setItem(`canvas.token:${endpoint}:${database}`, owner.token);
+      localStorage.setItem("canvas.name", JSON.stringify(owner.name));
+      localStorage.setItem(
+        "canvas.connection",
+        JSON.stringify({ endpoint, database }),
+      );
+    },
+    { owner, endpoint, database },
+  );
+  await page.goto("http://127.0.0.1:5173/?mode=local");
+  await drawLocalRectangle(page);
+  await page.getByRole("button", { name: /Share a copy/ }).click();
+  const confirmation = page.getByRole("region", { name: "Copy local board" });
+  await expect(confirmation).toContainText(endpoint);
+  expect(await rows(owner, "SELECT id FROM my_boards")).toHaveLength(0);
+  await page.reload();
+  await expect(confirmation).toContainText(endpoint);
+  expect(await rows(owner, "SELECT id FROM my_boards")).toHaveLength(0);
+  await confirmation
+    .getByRole("button", { name: "Copy to server", exact: true })
+    .click();
+  await expect(confirmation).toHaveCount(0);
+  const [[board]] = await rows(owner, "SELECT id FROM my_boards");
+  const elements = await rows(
+    owner,
+    `SELECT json FROM board_elements WHERE board_id='${board}'`,
+  );
+  expect(elements).toHaveLength(1);
+  expect(JSON.parse(elements[0][0]).type).toEqual("rectangle");
+  await page
+    .getByRole("button", { name: "Back to boards", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Local board", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download board" }).click();
+  const local = JSON.parse(
+    await readFile((await (await download).path())!, "utf8"),
+  );
+  expect(local.elements[0].type).toEqual("rectangle");
+});
+
 test("number keys start with Hand and mouse wheel zooms the board", async ({
   browser,
 }) => {
@@ -252,7 +357,7 @@ test("a delayed private image copy cannot continue under a different signed-in i
       held.push(route);
     });
     await a.page.reload(); // A new module instance has an empty image cache.
-    await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+    await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
     await expect.poll(() => held.length).toBeGreaterThan(0);
     const beforeCopy = held.length;
     await a.page.evaluate(async (board) => {
@@ -304,13 +409,9 @@ test("unsent text remains downloadable after its object is deleted and the brows
   const a = await session(browser, owner, board);
   try {
     await a.page.getByRole("button", { name: "Add sticky note" }).click();
-    await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
-    await a.page.getByRole("button", { name: "Objects and frames" }).click();
-    await a.page
-      .locator(".object-row")
-      .filter({ hasText: "text" })
-      .getByRole("button", { name: /^Edit text:/ })
-      .click();
+    await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
+    await a.page.getByRole("button", { name: "Frames and objects" }).click();
+    await a.page.getByRole("button", { name: /^Edit text:/ }).click();
     await a.page
       .getByLabel("Object text", { exact: true })
       .fill("An unsent thought to keep after deletion");
@@ -404,14 +505,14 @@ test("initial board loading blocks edits until the complete authorized subscript
       a.page.getByRole("button", { name: "Add sticky note" }),
     ).toBeDisabled();
     a.resumeIncoming();
-    await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+    await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
     await expect(
       a.page.getByRole("button", { name: "Add sticky note" }),
     ).toBeEnabled();
-    await a.page.getByRole("button", { name: "Objects and frames" }).click();
+    await a.page.getByRole("button", { name: "Frames and objects" }).click();
     await expect(
       a.page
-        .locator(".object-row")
+        .locator(".tree-row")
         .filter({ hasText: "Committed before subscription" }),
     ).toHaveCount(1);
   } finally {
@@ -439,8 +540,8 @@ test("cold checkpoints restore through verified private disk storage and adminis
   const a = await session(browser, owner, board);
   try {
     await a.page.getByRole("button", { name: "Add sticky note" }).click();
-    await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
-    await a.page.getByRole("button", { name: "Objects and frames" }).click();
+    await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
+    await a.page.getByRole("button", { name: "Frames and objects" }).click();
     await editNote(a.page, "Original disk checkpoint");
     await call(owner, "save_snapshot", [
       board,
@@ -772,7 +873,7 @@ async function session(
   await expect(
     page.getByRole("button", { name: "Add sticky note" }),
   ).toBeVisible();
-  await expect(page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(page.locator(".save-state.is-saved")).toBeVisible();
   return {
     context,
     page,
@@ -830,8 +931,8 @@ test("two browsers collaborate, reconnect, reload images, and honor revocation",
         ),
     )
     .toHaveLength(2);
-  await b.page.getByRole("button", { name: "Objects and frames" }).click();
-  await expect(b.page.locator(".object-row")).toHaveCount(2);
+  await b.page.getByRole("button", { name: "Frames and objects" }).click();
+  await expect(b.page.locator(".tree-row")).toHaveCount(1);
   await Promise.all([
     a.page.getByRole("button", { name: "Add sticky note" }).click(),
     b.page.getByRole("button", { name: "Add sticky note" }).click(),
@@ -845,7 +946,7 @@ test("two browsers collaborate, reconnect, reload images, and honor revocation",
         ),
     )
     .toHaveLength(6);
-  await expect(b.page.locator(".object-row")).toHaveCount(6);
+  await expect(b.page.locator(".tree-row")).toHaveCount(3);
   await a.page.getByRole("button", { name: "Undo your last change" }).click();
   await expect
     .poll(
@@ -920,8 +1021,6 @@ test("two browsers collaborate, reconnect, reload images, and honor revocation",
 
 async function editNote(page: import("@playwright/test").Page, text: string) {
   await page
-    .locator(".object-row")
-    .filter({ hasText: "text" })
     .getByRole("button", { name: /^Edit text:/ })
     .first()
     .click();
@@ -947,7 +1046,7 @@ test("keyboard dialogs and object text editing remain usable at a narrow viewpor
     "Board menu",
     "Workshop",
     "Share",
-    "Objects and frames",
+    "Frames and objects",
     "Add sticky note",
   ]) {
     const control = page.getByRole("button", { name, exact: true });
@@ -1008,7 +1107,7 @@ test("keyboard dialogs and object text editing remain usable at a narrow viewpor
   const created = decodeURIComponent(new URL(page.url()).hash.slice(7));
   await page.getByRole("button", { name: "Add sticky note" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Objects and frames" }).focus();
+  await page.getByRole("button", { name: "Frames and objects" }).focus();
   await page.keyboard.press("Enter");
   const edit = page.getByRole("button", { name: /^Edit text:/ });
   await expect(edit).toHaveCount(1);
@@ -1064,11 +1163,11 @@ test("text leases renew, isolate same-account tabs, and release for another edit
   ]);
   const a = await session(browser, owner, board);
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   const b = await session(browser, editor, board),
     otherTab = await session(browser, owner, board);
   for (const page of [a.page, b.page, otherTab.page])
-    await page.getByRole("button", { name: "Objects and frames" }).click();
+    await page.getByRole("button", { name: "Frames and objects" }).click();
   await a.page.getByRole("button", { name: /^Edit text:/ }).click();
   await expect(
     a.page.getByRole("dialog", { name: "Edit object text" }),
@@ -1145,7 +1244,7 @@ test("native geometry keeps leases until the delayed command is acknowledged", a
   await call(owner, "create_board", [board, "Native geometry lease"]);
   const a = await session(browser, owner, board);
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   const before = await rows(
     owner,
     `SELECT json,revision FROM board_elements WHERE board_id='${board}'`,
@@ -1182,7 +1281,7 @@ test("native geometry keeps leases until the delayed command is acknowledged", a
     ),
   ).toEqual(before);
   a.resumeWrites();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   await expect
     .poll(
       async () =>
@@ -1221,10 +1320,10 @@ test("unsent text survives reload and retains its original conflict baseline", a
   ]);
   const a = await session(browser, owner, board);
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   const b = await session(browser, editor, board);
   for (const page of [a.page, b.page])
-    await page.getByRole("button", { name: "Objects and frames" }).click();
+    await page.getByRole("button", { name: "Frames and objects" }).click();
   await a.page.getByRole("button", { name: /^Edit text:/ }).click();
   await a.page
     .getByLabel("Object text", { exact: true })
@@ -1243,7 +1342,7 @@ test("unsent text survives reload and retains its original conflict baseline", a
     .toBe(0);
   await editNote(b.page, "A teammate committed a newer version");
   await a.page.reload();
-  await a.page.getByRole("button", { name: "Objects and frames" }).click();
+  await a.page.getByRole("button", { name: "Frames and objects" }).click();
   await a.page.getByRole("button", { name: /^Edit text:/ }).click();
   await expect(a.page.getByLabel("Object text", { exact: true })).toHaveValue(
     "Unsent private text draft",
@@ -1604,10 +1703,10 @@ test("color-only edits coexist with leased text editing and both users can undo"
   ]);
   const a = await session(browser, owner, board);
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   const b = await session(browser, editor, board);
   for (const page of [a.page, b.page])
-    await page.getByRole("button", { name: "Objects and frames" }).click();
+    await page.getByRole("button", { name: "Frames and objects" }).click();
   const fieldRows = await rows(
     editor,
     `SELECT element_id,geometry,style,text,structure FROM board_element_fields WHERE board_id='${board}'`,
@@ -1715,8 +1814,8 @@ test("a stale scene command preserves the committed revision and offers recovery
     .toHaveLength(2);
   const b = await session(browser, editor, board);
   for (const p of [a.page, b.page]) {
-    await p.getByRole("button", { name: "Objects and frames" }).click();
-    await expect(p.locator(".object-row")).toHaveCount(2);
+    await p.getByRole("button", { name: "Frames and objects" }).click();
+    await expect(p.locator(".tree-row")).toHaveCount(1);
   }
   const baseline = (
     await rows(
@@ -1881,7 +1980,7 @@ test("portable archives round-trip images, anchors, resolved comments and comple
       ),
     )
     .toHaveLength(3);
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   await a.page.getByRole("button", { name: "Board menu", exact: true }).click();
   const downloadPromise = a.page.waitForEvent("download");
   await a.page
@@ -1925,7 +2024,7 @@ test("portable archives round-trip images, anchors, resolved comments and comple
     .not.toBe(`#board=${board}`);
   const imported = decodeURIComponent(new URL(a.page.url()).hash.slice(7));
   expect(imported).toBeTruthy();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   await expect
     .poll(async () =>
       rows(
@@ -2028,7 +2127,7 @@ test("workshop drafts survive refresh, profiles save, and native history uses se
       external.push(url.origin);
   });
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   await a.page.getByRole("button", { name: "Add frame", exact: true }).click();
   await expect
     .poll(async () =>
@@ -2123,7 +2222,7 @@ test("workshop drafts survive refresh, profiles save, and native history uses se
     )
     .toHaveLength(7);
   await a.page.getByRole("button", { name: "Add sticky note" }).click();
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   await a.page.getByRole("button", { name: "Fit board to screen" }).click();
   // Canvas viewport animation is drawn outside CSS; let it settle for the review image.
   await a.page.waitForTimeout(500);
@@ -2203,7 +2302,7 @@ test("threaded discussions and shared timers agree across skewed browser clocks"
         ).length,
     )
     .toBe(2);
-  await expect(a.page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
   for (const page of [a.page, b.page])
     await page.getByRole("button", { name: /^Comments \(/ }).click();
   await a.page
