@@ -1,5 +1,7 @@
 # Canvas
 
+> **Status:** a working preview, not a certified production release. The flows described here have been exercised in the lab and on a live demo; Firefox and Safari, large-team load and long-running use are not yet verified. See [verification](docs/verification.md) for what was checked and [remaining work](docs/remaining-work.md) for what is open.
+
 Canvas is a self-hosted whiteboard for small teams. A facilitator can run a retrospective, invite a guest to edit and vote, and reopen the decisions and action items on the team's own server.
 
 React and Excalidraw 0.18.1 handle drawing. A Rust module on SpacetimeDB 2.12.0 checks permissions and commits edits, undo history, and retry receipts together. Browsers subscribe to the committed board state, so operators can run live collaboration without a separate cache or broadcast service. A Rust Axum companion serves private images from a filesystem volume. No cloud account or paid service is required.
@@ -47,6 +49,8 @@ docker compose up --build -d
 ```
 
 Open **http://localhost:8080**. The setup helper creates `.env` with random credentials and preserves an existing file. The default uses loopback and invite-only admission. Follow the [first-administrator setup](docs/self-hosting.md) before creating boards. The native rehearsal passed public HTTPS and live board sharing. Keycloak sign-in passed over lab HTTPS, and a separate VPS fixture restored successfully on a different host. [Verification record](docs/verification.md)
+
+To host from a machine without open ports, see [Cloudflare Tunnel and Tailscale setup](docs/exposing-your-instance.md).
 
 The [managed remote sharing pilot](docs/remote-sharing.md) adds an opt-in setup wizard for sharing a self-hosted backend through a hosted frontend without port forwarding. The pilot operator provides the setup URL and a Canvas enrollment code.
 

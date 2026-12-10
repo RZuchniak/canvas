@@ -126,14 +126,14 @@ The enable/disable comparison points to the installation-wide content count as a
 ## December 5 AI starter boards
 
 - The TypeScript/Vite build, all 31 frontend tests, and all 13 companion Rust tests passed. A loopback Workers AI mock verified admission and workspace checks before inference, prompt-only user input to the provider, output validation, and rate and concurrency limits.
-- The [Chromium instance lab](../scripts/instance-lab.mjs) ran with a real SpacetimeDB 2.12 module and a simulated inference response. It verified preview, regeneration, cancel without persistence, atomic rollback, retry without duplicate or replacement content, successful creation, and a manual edit that survived reload. See [results](../work/instance-lab-1796532134105-27367ba7/result.json).
+- The [Chromium instance lab](../scripts/instance-lab.mjs) ran with a real SpacetimeDB 2.12 module and a simulated inference response. It verified preview, regeneration, cancel without persistence, atomic rollback, retry without duplicate or replacement content, successful creation, and a manual edit that survived reload. The result file is kept in the local, ignored `work/` directory.
 - The separate native Windows SpacetimeDB unit-test build was blocked by dependency compilation issues in `temporal_rs`, OpenSSL, and jemalloc. The compiled WASM reducer was exercised directly in the browser lab. A live request from the Canvas companion to Workers AI still needs configured credentials.
 
 ## December 5 managed remote sharing pilot
 
 - The provisioning service passed a loopback test with simulated Cloudflare responses. Repeating setup after an uncertain tunnel creation reused the tunnel and address. The enrollment rejected a different Canvas instance. An interrupted revocation resumed, removed the DNS entry and tunnel, and invalidated the enrollment.
 - Compose validated the connector and gateway overlay with synthetic configuration. The Vite build and all 31 frontend tests passed.
-- The [remote sharing browser lab](../scripts/instance-lab.mjs) passed with Chromium, real SpacetimeDB 2.12 servers, and a disposable HTTPS edge using the remote gateway configuration. The wizard readiness probe passed. The gateway denied unrelated routes and another database ID. The hosted frontend opened the setup link, joined editor invites, loaded private images, saved a live edit, reconnected, and enforced revocation. See [results](../work/instance-lab-1796527601208-4b2a745d/result.json).
+- The [remote sharing browser lab](../scripts/instance-lab.mjs) passed with Chromium, real SpacetimeDB 2.12 servers, and a disposable HTTPS edge using the remote gateway configuration. The wizard readiness probe passed. The gateway denied unrelated routes and another database ID. The hosted frontend opened the setup link, joined editor invites, loaded private images, saved a live edit, reconnected, and enforced revocation. The result file is kept in the local, ignored `work/` directory.
 
 The HTTPS fixture substituted for Cloudflare. Public DNS and TLS issuance, running the real connector, and testing from a second network remain part of live pilot acceptance. See the [pilot setup guide](remote-sharing.md).
 
@@ -156,7 +156,7 @@ The [Compose rehearsal](../scripts/compose_recovery.py) passed on Debian WSL wit
 
 The restore kept the instance ID, existing credentials, operator policy, guest grant, board and revisions, comments and replies, private image bytes, cold archive checksum, and closed security report. Both pre-backup edits and their receipts survived. The single edit acknowledged after the backup was absent, as expected for that recovery point. Access revocation worked after recovery. The publisher stayed stopped while restoring, and a database setting that differed from `.env` survived both the primary restart and the cutover.
 
-Standalone exited cleanly on `SIGINT`. A separate guard test force-killed only the disposable recovered database and verified backup refused it before writing an archive. Restore also refused to extract over the populated volumes. All six backup validation tests passed. See [results](../work/compose-recovery-result.json) and `work/compose-recovery-guards.log`.
+Standalone exited cleanly on `SIGINT`. A separate guard test force-killed only the disposable recovered database and verified backup refused it before writing an archive. Restore also refused to extract over the populated volumes. All six backup validation tests passed. The results and guard log are kept in the local, ignored `work/` directory.
 
 These are small-fixture measurements on one Docker host with guest identities and cached images. The December 6 drill exercised native recovery onto a different host. OIDC provider data recovery remains open.
 
@@ -173,7 +173,7 @@ An isolated copy of the October 31 preview backup ran its embedded older Canvas 
 
 Restoring the stopped pre-upgrade copy recovered the old module and data. The acknowledged test edit made after the upgrade was absent after rollback, as expected for that recovery point. A new edit succeeded on the restored copy. Scope was one Windows host, sequential writers, synthetic data and HTTP checks. Linux volume restore, runtime version upgrades, WebSocket client continuity and failover across hosts still need separate drills.
 
-The [rehearsal](../work/preview-upgrade-rehearsal.mjs) and [result](../work/preview-upgrade-1794360127232-edbb3fb1/result.json) record the steps, measured timings and module hashes. The backup directories contain synthetic credentials and signing keys.
+The rehearsal script and result file, kept in the local, ignored `work/` directory, record the steps, measured timings and module hashes. The backup directories contain synthetic credentials and signing keys.
 
 ## November 5 navigation controls
 

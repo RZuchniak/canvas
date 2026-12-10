@@ -194,6 +194,8 @@ Changing trusted issuer changes enrollment policy. Existing browser guest identi
 
 For an **existing provider**, omit `--profile auth`. Set `CANVAS_OIDC_ISSUER`, `CANVAS_AUTH_ISSUER`, `CANVAS_OIDC_CLIENT_ID`, `CANVAS_AUTH_AUDIENCE`, and the exact root redirect URI. Create a public OIDC client with authorization code + PKCE S256; disable implicit and direct password grants. Ensure the returned token has the configured audience. The provider needs standard discovery and JWKS endpoints reachable by the database. Caddy's `/auth/` route is only for the bundled provider and may be removed when using another issuer. Your external provider's storage/keys must be backed up separately.
 
+For a home or office server without a public IP or open ports, see [Reaching your instance without opening ports](exposing-your-instance.md) for Cloudflare Tunnel and Tailscale.
+
 ## Storage and private images
 
 Compose owns these persistent volumes (prefixed by the Compose project name):
