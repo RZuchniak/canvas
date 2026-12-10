@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, Plug, Plus, Server } from "lucide-react";
+import { ChevronDown, House, Plug, Plus, Server } from "lucide-react";
 import type { ConnectedInstance } from "../connected-instances";
 import { Popover } from "./Popover";
 import { WorkspaceAvatar } from "./WorkspaceSwitcher";
@@ -13,6 +13,7 @@ export function InstanceSwitcher({
   onConnect,
   onServer,
   onHost,
+  onHome,
   connectLabel = "Connect to an instance",
 }: {
   active?: ConnectedInstance | null;
@@ -24,6 +25,8 @@ export function InstanceSwitcher({
   /** Connect to a server by address, for operators of their own instance. */
   onServer?: () => void;
   onHost?: () => void;
+  /** Disconnect and return to the start screen. */
+  onHome?: () => void;
   connectLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -116,6 +119,11 @@ export function InstanceSwitcher({
         {onHost && (
           <button type="button" role="menuitem" onClick={() => choose(onHost)}>
             <Server size={16} /> Host a workspace
+          </button>
+        )}
+        {onHome && (
+          <button type="button" role="menuitem" onClick={() => choose(onHome)}>
+            <House size={16} /> Start page
           </button>
         )}
       </Popover>

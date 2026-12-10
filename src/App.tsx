@@ -427,6 +427,24 @@ export function App({
     setServerAddressOpen(true);
     setConnectionGuideOpen(true);
   };
+  // Back to the start screen. Disconnecting alone only lasts until the next
+  // load, because the last server is remembered and reconnected on startup, so
+  // forget it too. Saved servers stay in the workspace menu.
+  const goToStartPage = () => {
+    actions.disconnect();
+    try {
+      localStorage.removeItem("canvas.connection");
+      sessionStorage.removeItem(BROWSING_KEY);
+    } catch {
+      // Storage can be unavailable; the screen still changes for this visit.
+    }
+    setBrowsing("");
+    setServerAddressOpen(false);
+    setConnectionGuideOpen(false);
+    setSettings(false);
+    if (location.hash)
+      history.replaceState({}, "", `${location.pathname}${location.search}`);
+  };
   const clearInstanceSetup = () => {
     if (!instanceSetup) return;
     const present = parseInstanceSetup(location.hash);
@@ -753,6 +771,7 @@ export function App({
                     state.invitationEntry ? openServerAddress : undefined
                   }
                   onHost={() => setBackendSetupOpen(true)}
+                  onHome={state.invitationEntry ? goToStartPage : undefined}
                   connectLabel={
                     state.invitationEntry
                       ? "Join with an invitation"
