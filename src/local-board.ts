@@ -23,6 +23,8 @@ export interface LocalBoardSummary {
   id: string;
   title: string;
   updatedAt: number;
+  /** The scene, without image files, for drawing a card preview. */
+  elements: SceneElement[];
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -104,7 +106,12 @@ export function saveLocalBoard(
 export async function listLocalBoards(): Promise<LocalBoardSummary[]> {
   const boards = await withStore("readonly", (store) => store.getAll());
   return (boards as LocalBoard[])
-    .map(({ id, title, updatedAt }) => ({ id, title, updatedAt }))
+    .map(({ id, title, updatedAt, elements }) => ({
+      id,
+      title,
+      updatedAt,
+      elements,
+    }))
     .sort(
       (a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title),
     );

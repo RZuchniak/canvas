@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type {
   AppState,
@@ -10,7 +10,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Download,
-  FileText,
   LoaderCircle,
   Plus,
   Share2,
@@ -28,6 +27,7 @@ import {
   type ConnectedInstance,
 } from "../connected-instances";
 import { InstanceSwitcher } from "./InstanceSwitcher";
+import { BoardThumbnail, sceneFromElements } from "./BoardThumbnail";
 import "./LocalCanvas.css";
 
 const LOCAL_BOARD_ID = "quick-board";
@@ -45,6 +45,21 @@ export type LocalCanvasProps = {
   /** Hand the parent a portable .canvas archive for its normal import flow. */
   onPublish: (archive: File, boardId: string) => void;
 };
+
+function relativeDate(value: number) {
+  if (!value) return "just now";
+  const mins = Math.max(0, Math.floor((Date.now() - value) / 60000));
+  return mins < 1
+    ? "just now"
+    : mins < 60
+      ? `${mins}m ago`
+      : mins < 1440
+        ? `${Math.floor(mins / 60)}h ago`
+        : new Date(value).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          });
+}
 
 function fileMap(files: BinaryFiles) {
   return Object.fromEntries(
@@ -373,6 +388,17 @@ export default function LocalCanvas({
     [boardTitle, flushSave, runAction],
   );
 
+  const cards = useMemo(() => {
+    if (!initial) return [];
+    const list: LocalBoardSummary[] = boards.some(({ id }) => id === initial.id)
+      ? boards
+      : [initial, ...boards];
+    return list.map((board) => ({
+      ...board,
+      scene: sceneFromElements(board.id, board.elements),
+    }));
+  }, [boards, initial]);
+
   if (!initial)
     return (
       <main className="local-canvas-loading" aria-label="Loading your board">
@@ -496,23 +522,39 @@ export default function LocalCanvas({
               <Plus size={16} /> New board
             </button>
           </div>
-          <ul className="local-board-list">
-            {(boards.some(({ id }) => id === initial.id)
-              ? boards
-              : [initial, ...boards]
-            ).map(({ id, title }) => (
-              <li key={id}>
+          <div className="board-grid">
+            {cards.map(({ id, title, updatedAt, scene }, index) => (
+              <article
+                className="board-card"
+                key={id}
+                style={{ "--i": Math.min(index, 12) } as React.CSSProperties}
+              >
                 <button
                   type="button"
+                  className="board-preview"
+                  tabIndex={-1}
+                  aria-hidden="true"
                   disabled={switching}
                   onClick={() => void switchBoard(id)}
                 >
-                  <FileText size={19} aria-hidden="true" />
-                  {title}
+                  <BoardThumbnail scene={scene} seed={id} remember={false} />
                 </button>
-              </li>
+                <div className="board-card-info">
+                  <button
+                    type="button"
+                    className="board-name"
+                    disabled={switching}
+                    onClick={() => void switchBoard(id)}
+                  >
+                    {title}
+                  </button>
+                  <div className="board-meta">
+                    <span>edited {relativeDate(updatedAt)}</span>
+                  </div>
+                </div>
+              </article>
             ))}
-          </ul>
+          </div>
         </section>
       )}
       <section
