@@ -12,7 +12,7 @@ The home page introduces the shared workspace and lets visitors choose **Draw lo
 
 For a workshop on the same network, start an unpacked Linux release with `./canvas start --lan YOUR_LAN_IP`. Trust the exported certificate on participating devices and use the printed link. [Same-LAN setup](docs/self-hosting.md#same-lan-host)
 
-Try the drawing page at [canvas.robertzuchniak.com](https://canvas.robertzuchniak.com) in a fresh browser profile. Open the [shared workspace](https://canvas.robertzuchniak.com/?mode=shared) directly if you already have server access.
+Open the [Canvas frontend](https://canvas.robertzuchniak.com) and choose **Draw locally**, paste an invitation, or connect to an instance. The public frontend serves the app and Canvas accounts. For the interview's shared workspace, connect to the separate [demo instance](https://canvasinstance.robertzuchniak.com).
 
 ## Run locally on Windows
 
@@ -31,7 +31,7 @@ Open [the drawing page](http://127.0.0.1:5173/) or go straight to [the shared wo
 
 ## Install an organization
 
-To open the existing Canvas deployment, visit [canvas.robertzuchniak.com](https://canvas.robertzuchniak.com). The install command below is for provisioning a separate organization on its own Linux host and DNS name.
+The install command below provisions a board instance on your Linux host. You can use the frontend it serves or allow the public Canvas frontend to connect to it.
 
 On a Linux amd64 host with Docker Compose, point a hostname at the server, extract the versioned Canvas release, then run `./canvas start YOUR_HOSTNAME`. Use the DNS name you configured. The command loads the bundled images, starts Canvas, checks HTTPS and WebSockets, and prompts for the first administrator’s local credentials. [Packaged install and upgrades](docs/self-hosting.md#versioned-linux-package)
 

@@ -26,6 +26,7 @@ import {
 import {
   discoverInstance,
   instanceInviteLink,
+  movedBoardInstance,
   parseInstanceSetup,
   type CanvasInstance,
   type InstanceInvite,
@@ -708,14 +709,28 @@ async function connectInstance(
 ) {
   const request = ++instanceConnectionRequest;
   const epoch = sessionEpoch;
-  const instance = await discoverInstance(address);
+  const move = await movedBoardInstance(address);
+  if (move && expectedId && expectedId !== move.id)
+    throw new Error("This invitation belongs to a different Canvas instance.");
+  const instance = await discoverInstance(move?.origin ?? address);
   if (request !== instanceConnectionRequest || epoch !== sessionEpoch)
     throw new DisconnectedError("The connection changed. Try again.");
-  if (expectedId && instance.id !== expectedId)
+  const pinnedId = expectedId ?? move?.id;
+  if (pinnedId && instance.id !== pinnedId)
     throw new Error(
       "This address now points to a different Canvas instance. Verify the address with its operator.",
     );
-  await connect(instance.origin, instance.id, token, instance);
+  const previousToken =
+    move && !localStorage.getItem(tokenKey(instance.origin, instance.id))
+      ? localStorage.getItem(tokenKey(location.origin, move.id)) ||
+        localStorage.getItem(tokenKey(location.origin, "canvas"))
+      : undefined;
+  await connect(
+    instance.origin,
+    instance.id,
+    token || previousToken || undefined,
+    instance,
+  );
 }
 async function reconnect(auth?: Awaited<ReturnType<typeof finishSignIn>>) {
   const target =
@@ -740,6 +755,13 @@ async function reconnect(auth?: Awaited<ReturnType<typeof finishSignIn>>) {
       auth?.token,
     );
   else {
+    if (httpOrigin(target.endpoint) === location.origin) {
+      const move = await movedBoardInstance(location.origin);
+      if (move) {
+        await connectInstance(location.origin, move.id, auth?.token);
+        return;
+      }
+    }
     if (auth && !isLocalBackend(target.endpoint, target.database))
       throw new Error(
         "The server changed during sign-in. Please start sign-in again.",
@@ -768,9 +790,11 @@ function invitationLink(
   return url.toString();
 }
 async function joinInstance(invite: InstanceInvite) {
+  const move = await movedBoardInstance(invite.origin);
+  const origin = move?.origin ?? invite.origin;
   const connectedToInvite = () =>
     state.status === "online" &&
-    state.instance?.origin === invite.origin &&
+    state.instance?.origin === origin &&
     state.instance.id === invite.instanceId;
   if (!connectedToInvite())
     await connectInstance(invite.origin, invite.instanceId);

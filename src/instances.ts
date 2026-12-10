@@ -70,6 +70,35 @@ export function instanceOrigin(address: string) {
   return url.origin;
 }
 
+let moveRequest: Promise<{ origin: string; id: string } | null> | undefined;
+
+/** An operator can move a formerly co-located instance to a new HTTPS origin. */
+export function movedBoardInstance(address: string) {
+  if (instanceOrigin(address) !== location.origin) return Promise.resolve(null);
+  moveRequest ??= fetch("/api/board-instance-move", {
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  })
+    .then(async (response) => {
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (
+        typeof data?.origin !== "string" ||
+        typeof data.id !== "string" ||
+        !identityPattern.test(data.id)
+      )
+        return null;
+      const origin = instanceOrigin(data.origin);
+      if (origin === location.origin || !origin.startsWith("https://"))
+        return null;
+      return { origin, id: data.id };
+    })
+    .catch(() => null);
+  return moveRequest;
+}
+
 export async function discoverInstance(
   address: string,
 ): Promise<CanvasInstance> {

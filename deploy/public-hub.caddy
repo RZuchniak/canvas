@@ -1,0 +1,26 @@
+# Include in the public gateway alongside the board instance's own site block.
+{$CANVAS_HUB_HOST} {
+	bind {$CANVAS_PROXY_BIND:0.0.0.0}
+	root * {$CANVAS_HUB_STATIC_DIR}
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+	}
+	@entry path / /index.html
+	@servicePaths path /api /api/* /v1 /v1/* /auth/* /security/* /control/*
+	header @entry Cache-Control "no-cache"
+	route {
+		import {$CANVAS_ROUTE_DIR}/accounts.caddy
+		handle /api/board-instance-move {
+			header Content-Type application/json
+			header Cache-Control "no-store"
+			respond `{"origin":"{$CANVAS_PUBLIC_URL}","id":"{$CANVAS_MOVED_INSTANCE_ID}"}` 200
+		}
+		handle @servicePaths {
+			respond "Not found" 404
+		}
+		file_server
+	}
+}
