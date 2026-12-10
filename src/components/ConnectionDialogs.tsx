@@ -158,17 +158,20 @@ export function InvitationPaste({
 
 export function InstanceConnectionGuide({
   setup,
+  startAtAddress = false,
   connect,
   onConnected,
   onClose,
 }: {
   setup: ReturnType<typeof parseInstanceSetup>;
+  /** Skip the setup guide and ask for the server address straight away. */
+  startAtAddress?: boolean;
   connect: CanvasActions["connectInstance"];
   onConnected: () => void;
   onClose: () => void;
 }) {
   const [step, setStep] = useState<"guide" | "address">(
-    setup ? "address" : "guide",
+    setup || startAtAddress ? "address" : "guide",
   );
   const [address, setAddress] = useState(setup?.origin || "");
   const [busy, setBusy] = useState(false);
@@ -324,6 +327,7 @@ export function ConnectionDialog({
   onLocal,
   onLocalWorkspace,
   onHost,
+  onServer,
   remembered = [],
   onSelectInstance,
   onAccount,
@@ -340,6 +344,8 @@ export function ConnectionDialog({
   onLocal?: () => void;
   onLocalWorkspace?: () => void;
   onHost?: () => void;
+  /** Open the plain server-address form (invitation-only frontends). */
+  onServer?: () => void;
   remembered?: ConnectedInstance[];
   onSelectInstance?: (instance: ConnectedInstance) => void;
   onAccount?: () => void;
@@ -397,6 +403,7 @@ export function ConnectionDialog({
           onLocal={onLocalWorkspace}
           onInstance={onSelectInstance}
           onConnect={onGuide}
+          onServer={onServer}
           connectLabel={
             state.invitationEntry ? "Join with an invitation" : undefined
           }
@@ -541,11 +548,18 @@ export function ConnectionDialog({
           <span>Saved instances and AI credits</span>
         </p>
       )}
-      {landing && state.invitationEntry && onHost && (
+      {landing && state.invitationEntry && (onServer || onHost) && (
         <p className="connection-account">
-          <button className="text-button" type="button" onClick={onHost}>
-            Download and host Canvas
-          </button>
+          {onServer && (
+            <button className="text-button" type="button" onClick={onServer}>
+              Connect to your own server
+            </button>
+          )}
+          {onHost && (
+            <button className="text-button" type="button" onClick={onHost}>
+              Download and host Canvas
+            </button>
+          )}
         </p>
       )}
       {online && !landing && (

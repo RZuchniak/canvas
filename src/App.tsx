@@ -393,6 +393,10 @@ export function App({
     parseInstanceSetup(location.hash),
   );
   const [connectionGuideOpen, setConnectionGuideOpen] = useState(false);
+  // On an invitation-only frontend the connect dialog normally asks for an
+  // invitation. This opens the plain server-address form for an operator who
+  // is connecting to their own instance.
+  const [serverAddressOpen, setServerAddressOpen] = useState(false);
   useEffect(() => {
     const changed = () => {
       setInvitation(readInvitation());
@@ -413,8 +417,14 @@ export function App({
         origin === instanceSetup.origin && id === instanceSetup.id,
     );
   const showInvitationPaste =
-    state.invitationEntry && (connectionGuideOpen || !knownSetup);
+    state.invitationEntry &&
+    !serverAddressOpen &&
+    (connectionGuideOpen || !knownSetup);
   const openConnectionGuide = () => {
+    setConnectionGuideOpen(true);
+  };
+  const openServerAddress = () => {
+    setServerAddressOpen(true);
     setConnectionGuideOpen(true);
   };
   const clearInstanceSetup = () => {
@@ -739,6 +749,9 @@ export function App({
                   onLocal={onOpenLocalWorkspace}
                   onInstance={openSavedInstance}
                   onConnect={openConnectionGuide}
+                  onServer={
+                    state.invitationEntry ? openServerAddress : undefined
+                  }
                   onHost={() => setBackendSetupOpen(true)}
                   connectLabel={
                     state.invitationEntry
@@ -1468,6 +1481,7 @@ export function App({
           }
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
+          onServer={state.invitationEntry ? openServerAddress : undefined}
           onLocal={localArchive ? undefined : onOpenLocal}
           onLocalWorkspace={localArchive ? undefined : onOpenLocalWorkspace}
           onHost={() => setBackendSetupOpen(true)}
@@ -1565,8 +1579,10 @@ export function App({
               : "manual"
           }
           setup={instanceSetup}
+          startAtAddress={serverAddressOpen}
           connect={actions.connectInstance}
           onConnected={() => {
+            setServerAddressOpen(false);
             if (accountOpen === "account" && !state.displayName)
               setAccountOpen("after-profile");
             clearInstanceSetup();
@@ -1583,6 +1599,7 @@ export function App({
           }}
           onClose={() => {
             clearInstanceSetup();
+            setServerAddressOpen(false);
             setConnectionGuideOpen(false);
             if (instanceSetup && state.status === "offline")
               void actions.reconnect().catch(() => {});
