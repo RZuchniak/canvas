@@ -354,7 +354,10 @@ export function App({
   // dashboard even when this browser has no boards there yet. The empty view is
   // where the user can copy their identity and ask the host to invite them.
   const [browsing, setBrowsing] = useState(readBrowsing);
-  const browsingHere = !!browsing && state.instance?.origin === browsing;
+  const browsingHere =
+    !!state.invitationEntry &&
+    !!browsing &&
+    state.instance?.origin === browsing;
   const hasInstanceAccess =
     !!state.admission?.admitted ||
     state.boards.length > 0 ||
@@ -526,7 +529,7 @@ export function App({
   const board = state.boards.find((b) => b.id === state.selectedBoardId);
   const showLanding =
     !board &&
-    (!state.displayName ||
+    ((!state.displayName && !browsingHere) ||
       state.status !== "online" ||
       (!!state.invitationEntry && !hasInstanceAccess && !browsingHere));
   const organizationScope =
