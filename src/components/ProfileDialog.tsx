@@ -167,7 +167,11 @@ export function ProfileDialog({
           {state.database && (
             <div>
               <dt>Database</dt>
-              <dd>{state.database}</dd>
+              <dd>
+                <code className="profile-identity" title={state.database}>
+                  {state.database}
+                </code>
+              </dd>
             </div>
           )}
           <div>

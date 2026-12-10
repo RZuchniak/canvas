@@ -7027,6 +7027,9 @@ body.is-resizing .workspace-main {
   font-size: 13px;
   color: var(--ink-2);
 }
+.profile-modal {
+  overflow-x: hidden;
+}
 .profile-facts dd .icon-button {
   flex: none;
   width: 30px;
