@@ -11,12 +11,14 @@
 		X-Frame-Options SAMEORIGIN
 	}
 	@entry path / /index.html
+	@backendPackage file /downloads/canvas-linux-amd64.tar.gz
 	header @entry Cache-Control "no-cache"
 	route {
 		import /etc/caddy/accounts.caddy
 		handle /api/config {
 			header Content-Type application/json
 			header Cache-Control "no-store"
+			respond @backendPackage `{"invitationEntry":true,"backendDownload":true}` 200
 			respond `{"invitationEntry":true}` 200
 		}
 		handle /control/* {

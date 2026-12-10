@@ -38,6 +38,7 @@ import { CanvasAccount } from "./components/CanvasAccount";
 import { OrganizationSharing } from "./components/OrganizationSharing";
 import { InviteDialog } from "./components/InviteDialog";
 import {
+  BackendSetupDialog,
   ConnectionDialog,
   InstanceConnectionGuide,
   InvitationPaste,
@@ -372,6 +373,7 @@ export function App({
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const [settings, setSettings] = useState(false);
+  const [backendSetupOpen, setBackendSetupOpen] = useState(false);
   const showConnectionGuide =
     state.invitationEntry !== undefined && (!!instanceSetup || connectionGuideOpen);
   const knownSetup =
@@ -1396,17 +1398,26 @@ export function App({
           settings={settings && !showLanding}
           landing={showLanding}
           loading={showLanding && !settled}
-          behindDialog={!!invitation || showAccount || showConnectionGuide}
+          behindDialog={
+            !!invitation || showAccount || showConnectionGuide || backendSetupOpen
+          }
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
           onLocal={localArchive ? undefined : onOpenLocal}
           onLocalWorkspace={localArchive ? undefined : onOpenLocalWorkspace}
+          onHost={() => setBackendSetupOpen(true)}
           remembered={knownInstances}
           onSelectInstance={openSavedInstance}
           onAccount={
             account.capability ? () => setAccountOpen("account") : undefined
           }
           onClose={() => setSettings(false)}
+        />
+      )}
+      {backendSetupOpen && (
+        <BackendSetupDialog
+          available={state.backendDownload === true}
+          onClose={() => setBackendSetupOpen(false)}
         />
       )}
       {localArchive && !invitation && !showConnectionGuide && !showAccount && (

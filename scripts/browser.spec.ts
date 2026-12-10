@@ -213,6 +213,39 @@ test("the public frontend accepts invitation links and rejects bare server URLs"
   ).toBeVisible();
 });
 
+test("the public homepage provides backend setup and a download when configured", async ({
+  page,
+}) => {
+  let available = false;
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: { invitationEntry: true, backendDownload: available },
+    }),
+  );
+  const guide = page.getByRole("dialog", {
+    name: "Host your own Canvas server",
+  });
+  const launch = page.getByRole("button", { name: "Download and host Canvas" });
+  const download = guide.getByRole("link", { name: "Download Linux backend" });
+  await page.goto("http://127.0.0.1:5173/");
+  await launch.click();
+  await expect(guide).toContainText("./canvas start YOUR_HOSTNAME");
+  await expect(download).toHaveCount(0);
+
+  available = true;
+  await page.reload();
+  await launch.click();
+  await expect(download).toHaveAttribute(
+    "href",
+    "/downloads/canvas-linux-amd64.tar.gz",
+  );
+  await expect(guide).toContainText("Sign in with your team account");
+  await guide.getByRole("button", { name: "Close dialog" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Invitation link" }),
+  ).toBeVisible();
+});
+
 test("number keys start with Hand and mouse wheel zooms the board", async ({
   browser,
 }) => {

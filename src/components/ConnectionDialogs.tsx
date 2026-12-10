@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Download,
   PenLine,
   Server,
 } from "lucide-react";
@@ -13,6 +14,66 @@ import type { CanvasActions, CanvasState } from "../domain";
 import { instanceOrigin, type parseInstanceSetup } from "../instances";
 import type { ConnectedInstance } from "../connected-instances";
 import { InstanceSwitcher } from "./InstanceSwitcher";
+
+export function BackendSetupDialog({
+  available,
+  onClose,
+}: {
+  available: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      title="Host your own Canvas server"
+      className="onboarding-modal"
+      onClose={onClose}
+    >
+      <p className="onboarding-description">
+        Run Canvas on a Linux x86-64 server with Docker Engine and Docker
+        Compose v2. Point a DNS hostname at the server and allow inbound TCP
+        ports 80 and 443.
+      </p>
+      {available ? (
+        <a
+          className="button primary"
+          href="/downloads/canvas-linux-amd64.tar.gz"
+          download
+        >
+          <Download size={16} /> Download Linux backend
+        </a>
+      ) : (
+        <p className="onboarding-description">
+          A packaged download is unavailable on this frontend. Repository
+          collaborators can build the package from the source.
+        </p>
+      )}
+      <section className="guide-setup">
+        <h3>Install the downloaded package</h3>
+        <p>
+          Copy the archive to your server and extract it. Replace{" "}
+          <code>VERSION</code> with the directory suffix and{" "}
+          <code>YOUR_HOSTNAME</code> with your DNS hostname.
+        </p>
+        <pre>
+          {
+            "tar -xzf canvas-linux-amd64.tar.gz\ncd canvas-VERSION\n./canvas start YOUR_HOSTNAME"
+          }
+        </pre>
+        <p>
+          Choose the first administrator’s username and password when prompted.
+          Open the URL printed by the installer and select{" "}
+          <strong>Sign in with your team account</strong>. Create a board and
+          use <strong>Share</strong> to send a guest invitation.
+        </p>
+        <p>
+          <a href="https://github.com/RZuchniak/canvas/blob/main/docs/self-hosting.md">
+            Self-hosting guide for repository collaborators
+          </a>
+        </p>
+      </section>
+    </Modal>
+  );
+}
 
 export function InvitationPaste({
   onInvitation,
@@ -245,6 +306,7 @@ export function ConnectionDialog({
   onGuide,
   onLocal,
   onLocalWorkspace,
+  onHost,
   remembered = [],
   onSelectInstance,
   onAccount,
@@ -260,6 +322,7 @@ export function ConnectionDialog({
   onGuide: () => void;
   onLocal?: () => void;
   onLocalWorkspace?: () => void;
+  onHost?: () => void;
   remembered?: ConnectedInstance[];
   onSelectInstance?: (instance: ConnectedInstance) => void;
   onAccount?: () => void;
@@ -456,6 +519,13 @@ export function ConnectionDialog({
             Canvas account
           </button>
           <span>Saved instances and AI credits</span>
+        </p>
+      )}
+      {landing && state.invitationEntry && onHost && (
+        <p className="connection-account">
+          <button className="text-button" type="button" onClick={onHost}>
+            Download and host Canvas
+          </button>
         </p>
       )}
       {online && !landing && (

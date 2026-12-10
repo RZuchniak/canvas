@@ -2487,7 +2487,10 @@ async function initialize() {
   } catch {
     /* Direct development server remains configurable. */
   }
-  emit({ invitationEntry: runtimeConfig?.invitationEntry === true });
+  emit({
+    invitationEntry: runtimeConfig?.invitationEntry === true,
+    backendDownload: runtimeConfig?.backendDownload === true,
+  });
   try {
     const auth = await finishSignIn();
     if (startupCanConnect() && (auth || !awaitingConfirmation()))

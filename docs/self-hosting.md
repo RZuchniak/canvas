@@ -40,6 +40,10 @@ Use an existing private password file; keep its contents out of commands and log
 
 Build a release from a trusted checkout with `bash scripts/package-release.sh 0.1.1`. The command builds the matching runtime and frontend images, produces the archive under `work/`, and prints its SHA-256 digest. Save that output separately if distributing the archive. The package includes the SpacetimeDB 2.12.0 runtime and the compiled Canvas module. The data-plane API, reducers and subscriptions remain in SpacetimeDB.
 
+### Offer a package from the Canvas frontend
+
+After verifying the release checksum, place the archive at `downloads/canvas-linux-amd64.tar.gz` under the public frontend’s static root. For the independent Compose frontend, put the file at `work/downloads/canvas-linux-amd64.tar.gz` on the Docker host or set `CANVAS_SHARED_DOWNLOADS_DIR` to the directory containing it. The homepage’s **Download and host Canvas** guide shows the download when the file is present. Keep the archive outside Git and stage it again with each new static deployment.
+
 ### Upgrade a packaged organization
 
 Install Python 3.10 or later on the host. Unpack the next release into a new directory. From the **original installation directory**, run:

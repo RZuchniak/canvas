@@ -9,6 +9,7 @@
 		X-Frame-Options SAMEORIGIN
 	}
 	@entry path / /index.html
+	@backendPackage file /downloads/canvas-linux-amd64.tar.gz
 	@servicePaths path /api /api/* /v1 /v1/* /auth/* /security/* /control/*
 	header @entry Cache-Control "no-cache"
 	route {
@@ -16,6 +17,7 @@
 		handle /api/config {
 			header Content-Type application/json
 			header Cache-Control "no-store"
+			respond @backendPackage `{"invitationEntry":true,"backendDownload":true}` 200
 			respond `{"invitationEntry":true}` 200
 		}
 		handle /api/board-instance-move {

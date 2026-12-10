@@ -7,6 +7,7 @@ export interface RuntimeConfig {
   spacetimeUri: string;
   database: string;
   invitationEntry?: boolean;
+  backendDownload?: boolean;
   oidc?: OidcConfig | null;
 }
 export interface AuthTarget {

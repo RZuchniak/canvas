@@ -138,6 +138,7 @@ export interface Draft {
 }
 export interface CanvasState {
   invitationEntry?: boolean;
+  backendDownload?: boolean;
   instance: CanvasInstance | null;
   organizationAvailable: boolean;
   organizationMember: boolean;
