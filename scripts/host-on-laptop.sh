@@ -114,8 +114,13 @@ set_env CANVAS_BIND 127.0.0.1
 set_env CANVAS_HTTP_PORT 8080
 set_env CANVAS_FRONTEND_ORIGIN ''
 
-say 'Starting Canvas (the first build compiles Rust; run with --prepare ahead of time).'
-docker compose up -d --build
+# Prefer the images that --prepare already built; only compile when they are missing.
+if docker compose up -d --no-build >/dev/null 2>&1; then
+    say 'Started from the images already built on this machine.'
+else
+    say 'Images not built yet. Compiling Rust inside Docker; this is the slow step (run --prepare ahead of time).'
+    docker compose up -d --build
+fi
 
 # 3. Wait until the public address answers, not just the local port.
 say "Waiting for $url …"

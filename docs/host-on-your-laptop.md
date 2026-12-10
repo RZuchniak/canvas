@@ -20,6 +20,10 @@ scripts/host-on-laptop.sh --prepare
 
 Keep the images. Do not run `docker system prune` afterwards.
 
+This is the precompile step. After it, `scripts/host-on-laptop.sh` starts from the cached images with `docker compose up -d --no-build` and takes seconds. Docker caches each build layer, so changes to the frontend (`src/`) only rebuild the frontend, but any change under `companion/`, `spacetimedb/`, `crates/` or `contracts/` recompiles Rust. Do not `git pull` changes to those folders after preparing. The module is built for WebAssembly, so only the companion binary is specific to the Mac's CPU.
+
+There are no published multi-architecture images yet. Building and pushing them from CI to a registry is the proper fix and would remove the compile for everyone. Release packages built with `scripts/package-release.sh` hold Linux amd64 images only, so on an Apple silicon Mac they would run under emulation, which we have not tried.
+
 ## Start it
 
 ```sh
