@@ -77,8 +77,28 @@
 		handle /v1/* {
 			respond "Not found" 404
 		}
-		handle {
+		# Board-server API: instance info, images, archives, the operator inbox and the
+		# public security report form. The app itself is not part of this list.
+		@api path /api/* /security/*
+		handle @api {
 			reverse_proxy {$CANVAS_WEB_UPSTREAM:web:8081}
+		}
+		# A standalone install (no separate frontend configured, or the frontend is this
+		# origin) keeps serving its own app. With a separate frontend, this origin
+		# is a board server only and the app comes from that frontend.
+		@standalone expression "{$CANVAS_FRONTEND_ORIGIN:disabled}" in ["disabled", "{$CANVAS_PUBLIC_URL:http://localhost:8080}"]
+		handle @standalone {
+			reverse_proxy {$CANVAS_WEB_UPSTREAM:web:8081}
+		}
+		@home path /
+		handle @home {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+			respond `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Canvas board server</title><body style="font:16px/1.5 system-ui;max-width:32rem;margin:15vh auto;padding:0 1.5rem;color:#27334a"><h1>Canvas board server</h1><p>This address stores boards and handles live edits. It does not serve the app.</p><p>Open Canvas at <a href="{$CANVAS_FRONTEND_ORIGIN:disabled}">{$CANVAS_FRONTEND_ORIGIN:disabled}</a> and connect to this server with an invitation or its address.</p>` 200
+		}
+		handle {
+			respond "Not found" 404
 		}
 	}
 }

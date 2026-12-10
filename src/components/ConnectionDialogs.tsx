@@ -202,15 +202,6 @@ export function InstanceConnectionGuide({
               After connecting, the installer may ask for your identity. Find it
               under Connection settings, with Advanced settings switched on.
             </p>
-            <details>
-              <summary>Share on the same network</summary>
-              <p>
-                From an unpacked Linux release, run{" "}
-                <code>./canvas start --lan YOUR_LAN_IP</code>. On each device,
-                trust the certificate the command exports and open its printed
-                link.
-              </p>
-            </details>
           </section>
           <div className="modal-footer">
             <button

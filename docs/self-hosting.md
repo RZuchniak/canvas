@@ -14,18 +14,6 @@ Extract a trusted `canvas-<version>-linux-amd64.tar.gz`, enter its directory, an
 ./canvas start canvas.example.org
 ```
 
-### Same-LAN host
-
-For a workshop on one private network, use Docker Compose 2.24.4 or later, assign the Linux host a stable private IPv4 address, and start the package with that exact address:
-
-```sh
-./canvas start --lan 192.168.1.20
-```
-
-This mode binds HTTPS port 8443 only to the supplied host IPv4 address and prints `https://192.168.1.20:8443/?mode=shared`. It does not publish HTTP or scan the network to discover an address. Allow inbound TCP 8443 on the LAN. Keep the address stable; the URL is part of sign-in identity. Caddy creates a private local certificate authority and the command exports its root certificate to `work/canvas-lan-root.crt`. Copy that certificate to each participating client over a trusted channel and install it as a trusted root CA in that device's OS/browser certificate store, then open the printed URL. This is required for browser secure-context features such as Web Crypto. Protect the CA key inside the Docker volume and the exported root certificate from replacement. Anyone able to issue certificates from that CA can impersonate the Canvas host to clients that trust it. This is a private-network setup, not a public DNS deployment.
-
-The LAN mode is available for a new package install. Use the same directory and address when restarting with `./canvas start --lan 192.168.1.20`. Packaged upgrades of LAN installations are not supported yet; keep a verified backup and do not run `./canvas upgrade` on one.
-
 Choose the first administrator’s username and password when prompted. Then open `https://canvas.example.org/?mode=shared` and select **Sign in with your team account**. Normal guest links still work. The local accounts and token signing key belong to the organization. The standard package starts without Keycloak or the shared Canvas account service.
 
 Run `./canvas start` again from the same installation to start stopped services. Use `./canvas user-add USERNAME` to provision another member and `./canvas password-reset USERNAME` to change a password through the operator shell. A reset takes effect for subsequent password sign-ins. Existing signed credentials can remain usable until expiry, and the current database connection can remain open. Use the instance’s block controls to remove board access immediately. Keep the hostname stable because SpacetimeDB uses the full issuer URL in account identities.

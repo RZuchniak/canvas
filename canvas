@@ -5,13 +5,10 @@ umask 077
 usage() {
     cat <<'HELP'
 Usage: ./canvas start [HOSTNAME]
-       ./canvas start --lan IPV4_ADDRESS
        ./canvas {stop|upgrade RELEASE_DIR|user-add USERNAME|password-reset USERNAME}
 
-Run from an unpacked Linux amd64 release. First public start needs a public DNS
-hostname. `start --lan` serves over HTTPS on an explicitly supplied host IPv4
-address and prints the local CA certificate that clients must trust.
-Both modes need Docker Engine with Compose and inbound TCP ports 80 and 443.
+Run from an unpacked Linux amd64 release. First start needs a public DNS
+hostname, Docker Engine with Compose, and inbound TCP ports 80 and 443.
 Start prompts for the first administrator. For unattended setup, supply
 CANVAS_ADMIN_USERNAME and CANVAS_ADMIN_PASSWORD_FILE (an absolute private path).
 Repeat ./canvas start from the same installation to resume it.
@@ -100,34 +97,6 @@ operator() (
 
 start() (
     cd -- "$active"
-    if [[ ${1:-} == --lan ]]; then
-        [[ -n ${2:-} && -z ${3:-} ]] || { echo 'Usage: ./canvas start --lan IPV4_ADDRESS' >&2; exit 2; }
-        local required
-        for required in VERSION IMAGES.list IMAGES.sha256 images.tar compose.yaml compose.lan.yaml scripts/install-lan.sh deploy/env.example deploy/Caddyfile; do
-            [[ -r "$required" ]] || { echo "Missing release file: $required. Use a complete unpacked Canvas release, not the source checkout." >&2; exit 1; }
-        done
-        [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'This package requires an amd64 (x86_64) Linux host.' >&2; exit 1; }
-        for required in docker curl openssl sha256sum; do command -v "$required" >/dev/null || { echo "Install $required before running Canvas." >&2; exit 1; }; done
-        docker compose version >/dev/null 2>&1 || { echo 'Install Docker Compose v2 or later (docker compose).' >&2; exit 1; }
-        compose_version=$(docker compose version --short | sed 's/^v//')
-        [[ "$compose_version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] || { echo 'Could not read the Docker Compose version.' >&2; exit 1; }
-        local compose_major=${BASH_REMATCH[1]} compose_minor=${BASH_REMATCH[2]} compose_patch=${BASH_REMATCH[3]}
-        (( compose_major > 2 || (compose_major == 2 && (compose_minor > 24 || (compose_minor == 24 && compose_patch >= 4))) )) || { echo 'LAN mode requires Docker Compose 2.24.4 or later.' >&2; exit 1; }
-        docker info >/dev/null 2>&1 || { echo 'Cannot reach Docker. Start Docker Engine and give this operator access to its daemon, then retry.' >&2; exit 1; }
-        if [[ ! -f .canvas-admin && ! -t 0 ]]; then
-            [[ -n ${CANVAS_ADMIN_USERNAME:-} && ${CANVAS_ADMIN_PASSWORD_FILE:-} == /* && -r ${CANVAS_ADMIN_PASSWORD_FILE:-} && -s ${CANVAS_ADMIN_PASSWORD_FILE:-} ]] || { echo 'Unattended first setup needs CANVAS_ADMIN_USERNAME and CANVAS_ADMIN_PASSWORD_FILE pointing to a readable, nonempty absolute private file. No services were started.' >&2; exit 1; }
-        fi
-        if [[ -f .env && -z $(project "$active") ]]; then echo 'Use an unpacked Canvas package in a fresh directory for the managed install.' >&2; exit 1; fi
-        local package_version project_name
-        package_version=$(version "$active")
-        project_name="canvas-lan-$(printf '%s' "$2" | sha256sum | cut -c1-12)"
-        if [[ ! -f .env ]] && docker compose --env-file deploy/env.example -p "$project_name" ps -a -q | grep -q .; then echo 'An installed Canvas project already uses this LAN address. Run Canvas from its installation directory.' >&2; exit 1; fi
-        load_images "$active"
-        CANVAS_PACKAGE_VERSION="$package_version" CANVAS_PACKAGE_PROJECT="$project_name" bash scripts/install-lan.sh "$2"
-        if [[ ! -f .canvas-admin ]]; then operator admin create "${CANVAS_ADMIN_USERNAME:-}"; touch .canvas-admin; fi
-        echo "Open https://$2:8443/?mode=shared and choose Sign in with your team account."
-        return
-    fi
     local hostname=${1:-}
     if [[ -z "$hostname" && -f .env ]]; then
         hostname=$(sed -n 's/^CANVAS_PUBLIC_URL=https:\/\///p' .env)
@@ -176,10 +145,6 @@ start() (
 
 upgrade() (
     [[ -n ${1:-} ]] || { echo 'Usage: ./canvas upgrade /path/to/unpacked-release' >&2; exit 2; }
-    if grep -Fxq 'CANVAS_CADDYFILE=work/Caddyfile.lan' "$active/.env"; then
-        echo 'Packaged upgrades are not supported for LAN installations yet. Keep the installation and its verified backup unchanged.' >&2
-        exit 1
-    fi
     local next old_project new_project next_version origin old_id state_dir old_ids
     next=$(cd -- "$1" && pwd -P)
     [[ "$next" != "$active" && ! -e "$next/.env" && -f "$active/.canvas-admin" ]] || { echo 'Upgrade from an initialized installation to a fresh unpacked release.' >&2; exit 1; }
