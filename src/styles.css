@@ -10120,6 +10120,13 @@ li.is-open > .tree-children {
   line-height: 1.45;
   color: var(--ink-2);
 }
+.dashboard-content .admission-notice .admission-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
 .dashboard-content .admission-notice .button {
   flex: none;
   min-height: 36px;

@@ -309,6 +309,21 @@ function useStartupSettled(status: string) {
   }, [status, settled]);
   return settled;
 }
+const BROWSING_KEY = "canvas.browsing-instance";
+const readBrowsing = () => {
+  try {
+    return sessionStorage.getItem(BROWSING_KEY) || "";
+  } catch {
+    return "";
+  }
+};
+const rememberBrowsing = (origin: string) => {
+  try {
+    sessionStorage.setItem(BROWSING_KEY, origin);
+  } catch {
+    // The dashboard still opens for this page when session storage is blocked.
+  }
+};
 export const initial = (name: string) =>
   name.trim().slice(0, 2).toUpperCase() || "YO";
 function readInvitation() {
@@ -335,13 +350,19 @@ export function App({
   const { state, actions } = useCanvas();
   const account = useCanvasAccount();
   const browserInstances = useConnectedInstances();
+  // On an invitation-only frontend, picking a saved instance opens its normal
+  // dashboard even when this browser has no boards there yet. The empty view is
+  // where the user can copy their identity and ask the host to invite them.
+  const [browsing, setBrowsing] = useState(readBrowsing);
+  const browsingHere = !!browsing && state.instance?.origin === browsing;
   const hasInstanceAccess =
     !!state.admission?.admitted ||
     state.boards.length > 0 ||
     state.workspaces.length > 0 ||
     state.organizationMember;
   const knownInstances = instanceChoices(
-    state.instance && (!state.invitationEntry || hasInstanceAccess)
+    state.instance &&
+      (!state.invitationEntry || hasInstanceAccess || browsingHere)
       ? [state.instance]
       : [],
     browserInstances,
@@ -437,48 +458,14 @@ export function App({
       setBusy(false);
     }
   };
-  // After connecting to a saved instance, check once that this browser can see
-  // something there. On an invitation-only frontend an identity with no boards
-  // is sent back to the join screen, which otherwise looks like a failed connect.
-  const [accessCheck, setAccessCheck] = useState<ConnectedInstance | null>(
-    null,
-  );
   const openSavedInstance = (instance: ConnectedInstance) =>
     void run(async () => {
       await actions.connectInstance(instance.origin, instance.id);
+      rememberBrowsing(instance.origin);
+      setBrowsing(instance.origin);
       setTab("All boards");
       setMenu(null);
-      setAccessCheck(instance);
     });
-  useEffect(() => {
-    if (
-      !accessCheck ||
-      state.instance?.origin !== accessCheck.origin ||
-      state.status !== "online" ||
-      !state.admission
-    )
-      return;
-    // Give the boards a moment to arrive before deciding there are none.
-    const timer = setTimeout(() => {
-      if (state.invitationEntry && !hasInstanceAccess) {
-        const host = new URL(accessCheck.origin).host;
-        toast({
-          tone: "info",
-          duration: 10_000,
-          message: `Connected to ${host}, but this browser has no boards there yet. Open an invitation link from the host to get access.`,
-        });
-      }
-      setAccessCheck(null);
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [
-    accessCheck,
-    state.instance,
-    state.status,
-    state.admission,
-    state.invitationEntry,
-    hasInstanceAccess,
-  ]);
   const requested = useRef<ConnectedInstance | null>(null);
   useEffect(() => {
     if (requestedInstance && requested.current !== requestedInstance) {
@@ -541,7 +528,7 @@ export function App({
     !board &&
     (!state.displayName ||
       state.status !== "online" ||
-      (!!state.invitationEntry && !hasInstanceAccess));
+      (!!state.invitationEntry && !hasInstanceAccess && !browsingHere));
   const organizationScope =
     state.organizationMember && !state.selectedWorkspaceId;
   const canCreateBoards =
@@ -924,16 +911,37 @@ export function App({
                             ? "Contact your instance operator to turn it back on."
                             : state.organizationMember
                               ? "Your organization link gives you view access. Redeem a workspace invitation to create and edit boards."
-                              : "You can still open boards shared with you. Redeem a workspace invitation to start your own."}
+                              : "You can still open boards shared with you. Redeem an invitation to start your own, or copy your identity and send it to the host so they can add you."}
                         </span>
                       </span>
                       {!state.admission.blocked && (
-                        <button
-                          className="button"
-                          onClick={() => setWorkspaceSettings(true)}
-                        >
-                          Redeem invitation
-                        </button>
+                        <span className="admission-actions">
+                          <button
+                            className="button"
+                            onClick={() => {
+                              void navigator.clipboard
+                                .writeText(state.identity)
+                                .then(
+                                  () =>
+                                    toast.success(
+                                      "Identity copied. Send it to the host so they can add you.",
+                                    ),
+                                  () =>
+                                    toast.error(
+                                      "Could not copy. Open Profile and settings to copy your identity.",
+                                    ),
+                                );
+                            }}
+                          >
+                            Copy your identity
+                          </button>
+                          <button
+                            className="button"
+                            onClick={() => setWorkspaceSettings(true)}
+                          >
+                            Redeem invitation
+                          </button>
+                        </span>
                       )}
                     </div>
                   )}
