@@ -12,7 +12,7 @@ In this build, a new visitor can open the home page and start drawing. Name, cre
 
 For a workshop on the same network, start an unpacked Linux release with `./canvas start --lan YOUR_LAN_IP`. Trust the exported certificate on participating devices and use the printed link. [Same-LAN setup](docs/self-hosting.md#same-lan-host)
 
-A fresh build includes this flow. The existing public deployment uses its previously deployed version until upgraded.
+Try the drawing page at [canvas.robertzuchniak.com](https://canvas.robertzuchniak.com) in a fresh browser profile. Open the [shared workspace](https://canvas.robertzuchniak.com/?mode=shared) directly if you already have server access.
 
 ## Run locally on Windows
 

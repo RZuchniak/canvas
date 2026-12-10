@@ -692,6 +692,11 @@ try {
     await expect(
       newGuest.getByLabel("Board title", { exact: true }),
     ).toHaveValue("Backend A board");
+    assert.equal(new URL(newGuest.url()).hash, `#board=${board}`);
+    await newGuest.reload();
+    await expect(newGuest.getByLabel("Board title", { exact: true })).toHaveValue(
+      "Backend A board",
+    );
     await expect(newGuest.getByRole("dialog")).toHaveCount(0);
   } finally {
     await newGuest.close();

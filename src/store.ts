@@ -796,9 +796,21 @@ async function joinInstance(invite: InstanceInvite) {
   if (
     invite.boardId &&
     state.boards.some((board) => board.id === invite.boardId)
-  )
+  ) {
+    // Once redeemed, the board URL can reopen with the saved identity. Keeping
+    // the invitation fragment would prompt for confirmation on every reload.
+    history.replaceState(
+      history.state,
+      "",
+      `${location.pathname}${location.search}#${new URLSearchParams({ board: invite.boardId })}`,
+    );
     selectBoard(invite.boardId);
-  else history.replaceState({}, "", location.pathname + location.search);
+  } else
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + location.search,
+    );
 }
 function clearContent() {
   assetCache.clear();

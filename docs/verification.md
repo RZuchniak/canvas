@@ -2,6 +2,11 @@
 
 Updated December 9, 2026 (America/Toronto). Canvas is a working self-hosted preview. The product plan remains a target, not a completed public-release acceptance record.
 
+## December 9 public instant-drawing deployment
+
+- The existing VPS took a stopped backup, then loaded the current Rust module and frontend. The upgrade preserved the database instance ID and the set of existing board IDs. The local account configuration of the Linux package remains separate from the public VPS's browser-issued identities.
+- On the public root URL in a fresh Chromium profile, a visitor opened the editor, drew, and reloaded the same name and drawing. The browser made no Canvas backend requests during this flow. Trusted HTTPS and the public database WebSocket also passed.
+
 ## December 9 instant drawing and local boards
 
 - Chromium opened the production build with a fresh browser profile, drew a rectangle, downloaded it, reloaded, and checked the same element. It renamed the drawing, created an empty second board, switched back, and reopened the first board after reload. The browser made no Canvas API request during those actions.
