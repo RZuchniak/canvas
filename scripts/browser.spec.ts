@@ -33,7 +33,7 @@ test("a fresh visitor can choose local drawing from the landing page", async ({
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("textbox", { name: /Have an invitation link/ }),
+    page.getByRole("textbox", { name: /Invitation link/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Draw locally", exact: true }).click();
   const apiRequests: string[] = [];
@@ -113,13 +113,79 @@ test("a local board is copied only after the user confirms the server", async ({
   await page
     .getByRole("button", { name: "Back to boards", exact: true })
     .click();
-  await page.getByRole("button", { name: "Local board", exact: true }).click();
+  await page.getByRole("button", { name: /^Switch workspace:/ }).click();
+  await page.getByRole("menuitem", { name: /Personal workspace/ }).click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download board" }).click();
   const local = JSON.parse(
     await readFile((await (await download).path())!, "utf8"),
   );
   expect(local.elements[0].type).toEqual("rectangle");
+});
+
+test("the local workspace menu lists remembered instances without connecting", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "canvas.connected-instances",
+      JSON.stringify([
+        { origin: "https://first.example.org", id: "a".repeat(64) },
+        { origin: "https://second.example.org", id: "b".repeat(64) },
+      ]),
+    );
+  });
+  await page.goto("http://127.0.0.1:5173/?mode=local");
+  await page
+    .getByRole("button", { name: "Switch workspace: Personal workspace" })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: /Personal workspace/ }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("menuitem", { name: /first.example.org/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: /second.example.org/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Join with an invitation" }),
+  ).toBeVisible();
+});
+
+test("the public frontend accepts invitation links and rejects bare server URLs", async ({
+  page,
+}) => {
+  await page.route("**/api/config", (route) =>
+    route.fulfill({ json: { invitationEntry: true } }),
+  );
+  await page.goto("http://127.0.0.1:5173/");
+  await expect(
+    page.getByRole("heading", { name: "Join a workspace" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: /Canvas server address/ }),
+  ).toHaveCount(0);
+  const field = page.getByRole("textbox", { name: /Invitation link/ });
+  await field.fill("https://canvasinstance.robertzuchniak.com");
+  await page
+    .getByRole("button", { name: "Open invitation", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Paste a Canvas board, workspace, or organization invitation.",
+  );
+  const id = "a".repeat(64);
+  const valid = `http://127.0.0.1:5173/#join=board&instance=https%3A%2F%2Fcanvasinstance.robertzuchniak.com&id=${id}&token=${id}&board=demo`;
+  await field.fill(valid);
+  await page
+    .getByRole("button", { name: "Open invitation", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Canvas invitation" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Join board", exact: true }),
+  ).toBeVisible();
 });
 
 test("number keys start with Hand and mouse wheel zooms the board", async ({

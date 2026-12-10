@@ -225,10 +225,18 @@ export function ProfileDialog({
           )}
           <button
             className="button"
-            onClick={() => setChangingServer(!changingServer)}
-            aria-expanded={changingServer}
+            onClick={() =>
+              state.invitationEntry
+                ? onGuide()
+                : setChangingServer(!changingServer)
+            }
+            aria-expanded={state.invitationEntry ? undefined : changingServer}
           >
-            {changingServer ? "Keep this server" : "Switch server"}
+            {state.invitationEntry
+              ? "Join with an invitation"
+              : changingServer
+                ? "Keep this server"
+                : "Switch server"}
           </button>
           {online && (
             <button
@@ -243,7 +251,7 @@ export function ProfileDialog({
             </button>
           )}
         </div>
-        {changingServer && (
+        {changingServer && !state.invitationEntry && (
           <div className="profile-switch">
             <ConnectForm
               state={state}

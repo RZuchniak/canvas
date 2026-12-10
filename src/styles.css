@@ -11961,3 +11961,17 @@ body:has(.editor-shell) .toaster {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.instance-switcher .workspace-switch {
+  min-width: 0;
+  width: 100%;
+}
+
+.instance-dropdown .workspace-option > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sidebar > .instance-switcher {
+  margin-bottom: 4px;
+}

@@ -55,6 +55,7 @@ import {
 } from "./scene-fields";
 import { leaseTargets, leaseTokens } from "./edit-leases";
 import { generatedBoardElements, type AiBoardPlan } from "./templates";
+import { rememberConnectedInstance } from "./connected-instances";
 
 const persisted = <T>(key: string, fallback: T): T => {
   try {
@@ -731,13 +732,20 @@ async function connectInstance(
     token || previousToken || undefined,
     instance,
   );
+  if (
+    !state.invitationEntry ||
+    state.admission?.admitted ||
+    state.boards.length > 0 ||
+    state.workspaces.length > 0
+  )
+    rememberConnectedInstance(instance);
 }
 async function reconnect(auth?: Awaited<ReturnType<typeof finishSignIn>>) {
   const target =
     auth?.destination ??
     persisted<AuthTarget | null>("canvas.connection", null);
   if (!target) {
-    if (!runtimeConfig) return;
+    if (!runtimeConfig?.spacetimeUri || !runtimeConfig.database) return;
     const params = new URLSearchParams(location.search);
     if (
       httpOrigin(runtimeConfig.spacetimeUri) === location.origin &&
@@ -812,6 +820,7 @@ async function joinInstance(invite: InstanceInvite) {
     { token: invite.token },
   );
   scope.check();
+  if (state.instance) rememberConnectedInstance(state.instance);
   if (invite.kind === "organization") {
     selectBoard(null);
     emit({ selectedWorkspaceId: "" });
@@ -2478,6 +2487,7 @@ async function initialize() {
   } catch {
     /* Direct development server remains configurable. */
   }
+  emit({ invitationEntry: runtimeConfig?.invitationEntry === true });
   try {
     const auth = await finishSignIn();
     if (startupCanConnect() && (auth || !awaitingConfirmation()))

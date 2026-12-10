@@ -8,12 +8,14 @@ export function CanvasAccount({
   connect,
   forAi,
   onGuide,
+  invitationEntry,
 }: {
   account: ReturnType<typeof useCanvasAccount>;
   connected: SavedBackend | null;
   connect: (saved: SavedBackend) => Promise<void>;
   forAi: boolean;
   onGuide: () => void;
+  invitationEntry?: boolean;
 }) {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -109,7 +111,9 @@ export function CanvasAccount({
               </button>
             )}
             <button className="button" disabled={busy} onClick={onGuide}>
-              Connect to an instance
+              {invitationEntry
+                ? "Join with an invitation"
+                : "Connect to an instance"}
             </button>
           </div>
           <p className="account-permissions">

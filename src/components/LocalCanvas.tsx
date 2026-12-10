@@ -21,6 +21,11 @@ import {
   saveLocalBoard,
 } from "../local-board";
 import type { LocalBoard, LocalBoardSummary } from "../local-board";
+import {
+  useConnectedInstances,
+  type ConnectedInstance,
+} from "../connected-instances";
+import { InstanceSwitcher } from "./InstanceSwitcher";
 import "./LocalCanvas.css";
 
 const LOCAL_BOARD_ID = "quick-board";
@@ -30,6 +35,7 @@ const EMPTY_FILES: BinaryFiles = {};
 export type LocalCanvasProps = {
   /** Switch to the shared workspace experience, including invitation joining. */
   onConnect: () => void;
+  onInstance: (instance: ConnectedInstance) => void;
   /** Hand the parent a portable .canvas archive for its normal import flow. */
   onPublish: (archive: File, boardId: string) => void;
 };
@@ -42,8 +48,10 @@ function fileMap(files: BinaryFiles) {
 
 export default function LocalCanvas({
   onConnect,
+  onInstance,
   onPublish,
 }: LocalCanvasProps) {
+  const instances = useConnectedInstances();
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [initial, setInitial] = useState<LocalBoard | null>(null);
   const [boards, setBoards] = useState<LocalBoardSummary[]>([]);
@@ -330,14 +338,18 @@ export default function LocalCanvas({
   return (
     <main className="local-canvas">
       <header className="local-canvas-header">
-        <div className="local-canvas-brand">
-          <span className="local-canvas-mark" aria-hidden="true">
-            C
-          </span>
-          <div>
-            <strong>Canvas</strong>
-          </div>
-        </div>
+        <InstanceSwitcher
+          local
+          instances={instances}
+          onConnect={connect}
+          connectLabel="Join with an invitation"
+          onInstance={(instance) =>
+            void runAction(async () => {
+              await flushSave();
+              onInstance(instance);
+            })
+          }
+        />
         <div className="local-board-nav">
           <input
             className="local-board-title"
@@ -403,7 +415,7 @@ export default function LocalCanvas({
             <Share2 size={16} /> <span>Share a copy</span>
           </button>
           <button className="local-connect" onClick={connect}>
-            Connect or join <ArrowUpRight size={16} />
+            Join a workspace <ArrowUpRight size={16} />
           </button>
         </div>
       </header>

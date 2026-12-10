@@ -147,7 +147,7 @@ export function WorkspaceSwitcher({
   const trigger = useRef<HTMLButtonElement>(null);
   const homeName = state.organizationMember
     ? "Organization boards"
-    : "Personal workspace";
+    : "My server boards";
   const options = [
     {
       id: "",
@@ -183,6 +183,7 @@ export function WorkspaceSwitcher({
       <button
         ref={trigger}
         className="workspace-switch"
+        aria-label={`Team workspaces: ${current.name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}

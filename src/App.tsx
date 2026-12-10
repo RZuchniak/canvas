@@ -40,6 +40,7 @@ import { InviteDialog } from "./components/InviteDialog";
 import {
   ConnectionDialog,
   InstanceConnectionGuide,
+  InvitationPaste,
 } from "./components/ConnectionDialogs";
 import { useCanvasAccount } from "./control-plane";
 import { CommandRecovery } from "./components/CommandRecovery";
@@ -48,6 +49,12 @@ import { WorkspaceAvatar } from "./components/WorkspaceSwitcher";
 import { TextDraftRecovery } from "./components/TextDraftRecovery";
 import { EmptyState } from "./components/EmptyState";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
+import { InstanceSwitcher } from "./components/InstanceSwitcher";
+import {
+  instanceChoices,
+  useConnectedInstances,
+  type ConnectedInstance,
+} from "./connected-instances";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { AllBoardsRow, SidebarFolders } from "./components/SidebarFolders";
 import {
@@ -308,15 +315,33 @@ function readInvitation() {
 }
 export function App({
   localArchive,
+  requestedInstance,
   onLocalArchiveCopied,
   onOpenLocal,
 }: {
   localArchive?: File | null;
+  requestedInstance?: ConnectedInstance | null;
   onLocalArchiveCopied?: () => void;
   onOpenLocal?: () => void;
 } = {}) {
   const { state, actions } = useCanvas();
   const account = useCanvasAccount();
+  const browserInstances = useConnectedInstances();
+  const hasInstanceAccess =
+    !!state.admission?.admitted ||
+    state.boards.length > 0 ||
+    state.workspaces.length > 0 ||
+    state.organizationMember;
+  const knownInstances = instanceChoices(
+    state.instance && (!state.invitationEntry || hasInstanceAccess)
+      ? [state.instance]
+      : [],
+    browserInstances,
+    account.profile?.backends.map(({ origin, instanceId }) => ({
+      origin,
+      id: instanceId,
+    })) ?? [],
+  );
   const [accountOpen, setAccountOpen] = useState<
     "account" | "ai" | "after-profile" | null
   >(null);
@@ -345,7 +370,16 @@ export function App({
     return () => window.removeEventListener("hashchange", changed);
   }, []);
   const [settings, setSettings] = useState(false);
-  const showConnectionGuide = !!instanceSetup || connectionGuideOpen;
+  const showConnectionGuide =
+    state.invitationEntry !== undefined && (!!instanceSetup || connectionGuideOpen);
+  const knownSetup =
+    instanceSetup &&
+    knownInstances.some(
+      ({ origin, id }) =>
+        origin === instanceSetup.origin && id === instanceSetup.id,
+    );
+  const showInvitationPaste =
+    state.invitationEntry && (connectionGuideOpen || !knownSetup);
   const openConnectionGuide = () => {
     setConnectionGuideOpen(true);
   };
@@ -393,6 +427,19 @@ export function App({
       setBusy(false);
     }
   };
+  const openSavedInstance = (instance: ConnectedInstance) =>
+    void run(async () => {
+      await actions.connectInstance(instance.origin, instance.id);
+      setTab("All boards");
+      setMenu(null);
+    });
+  const requested = useRef<ConnectedInstance | null>(null);
+  useEffect(() => {
+    if (requestedInstance && requested.current !== requestedInstance) {
+      requested.current = requestedInstance;
+      openSavedInstance(requestedInstance);
+    }
+  }, [requestedInstance]);
   const settled = useStartupSettled(state.status);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(localStorage.getItem("canvas.sidebar.width.v2"));
@@ -445,7 +492,10 @@ export function App({
   });
   const board = state.boards.find((b) => b.id === state.selectedBoardId);
   const showLanding =
-    !board && (!state.displayName || state.status !== "online");
+    !board && (
+      !state.displayName || state.status !== "online" ||
+      (!!state.invitationEntry && !hasInstanceAccess)
+    );
   const organizationScope =
     state.organizationMember && !state.selectedWorkspaceId;
   const canCreateBoards =
@@ -506,7 +556,7 @@ export function App({
     );
   const homeLabel =
     currentWorkspace?.name ||
-    (state.organizationMember ? "Organization boards" : "Personal workspace");
+    (state.organizationMember ? "Organization boards" : "My server boards");
   const loadingBoards = state.status !== "online" || !settled;
   const overviewCount = workspaceBoards.filter(
     (b) => !b.archived && b.folder !== "Templates",
@@ -647,6 +697,18 @@ export function App({
                       saveSidebarWidth(sidebarWidth + 16);
                   }}
                 />
+                <InstanceSwitcher
+                  active={state.instance}
+                  instances={knownInstances}
+                  onLocal={onOpenLocal}
+                  onInstance={openSavedInstance}
+                  onConnect={openConnectionGuide}
+                  connectLabel={
+                    state.invitationEntry
+                      ? "Join with an invitation"
+                      : undefined
+                  }
+                />
                 <WorkspaceSwitcher
                   state={state}
                   actions={actions}
@@ -691,16 +753,6 @@ export function App({
                   />
                 </nav>
                 <div className="sidebar-bottom">
-                  {onOpenLocal && (
-                    <button
-                      className="nav-item"
-                      onClick={onOpenLocal}
-                      disabled={busy}
-                    >
-                      <FileInput size={19} />
-                      Local board
-                    </button>
-                  )}
                   <button
                     className="profile-row"
                     aria-label="Profile and connection settings"
@@ -754,7 +806,7 @@ export function App({
                     homeName={
                       state.organizationMember
                         ? "Organization boards"
-                        : "Personal workspace"
+                        : "My server boards"
                     }
                     onBoard={(b) => {
                       if (
@@ -1346,6 +1398,8 @@ export function App({
           onInvitation={showLanding ? openInvitation : undefined}
           onGuide={openConnectionGuide}
           onLocal={localArchive ? undefined : onOpenLocal}
+          remembered={knownInstances}
+          onSelectInstance={openSavedInstance}
           onAccount={
             account.capability ? () => setAccountOpen("account") : undefined
           }
@@ -1359,7 +1413,9 @@ export function App({
             <p>
               {canCopyLocalBoard
                 ? `Save a copy on ${state.instance?.origin || state.endpoint}. Your local board stays on this device.`
-                : "Connect to a server where you can create boards to make a shared copy."}
+                : state.invitationEntry
+                  ? "Join a workspace where you can create boards to make a shared copy."
+                  : "Connect to a server where you can create boards to make a shared copy."}
             </p>
           </div>
           <div className="local-copy-actions">
@@ -1368,9 +1424,11 @@ export function App({
               onClick={openConnectionGuide}
               disabled={busy}
             >
-              {canCopyLocalBoard
-                ? "Choose another server"
-                : "Connect to a server"}
+              {state.invitationEntry
+                ? "Join with an invitation"
+                : canCopyLocalBoard
+                  ? "Choose another server"
+                  : "Connect to a server"}
             </button>
             {canCopyLocalBoard && (
               <button
@@ -1397,7 +1455,30 @@ export function App({
           </div>
         </section>
       )}
-      {!invitation && showConnectionGuide && (
+      {!invitation && showConnectionGuide && showInvitationPaste && (
+        <Modal
+          title="Join with an invitation"
+          className="onboarding-modal"
+          onClose={() => {
+            clearInstanceSetup();
+            setConnectionGuideOpen(false);
+          }}
+        >
+          <p className="onboarding-description">
+            Ask your host to send you a board or workspace invitation.
+          </p>
+          <InvitationPaste
+            onInvitation={(value) => {
+              openInvitation(value);
+              setInstanceSetup(null);
+              setConnectionGuideOpen(false);
+              setSettings(false);
+              setAccountOpen(null);
+            }}
+          />
+        </Modal>
+      )}
+      {!invitation && showConnectionGuide && !showInvitationPaste && (
         <InstanceConnectionGuide
           key={
             instanceSetup
@@ -1440,6 +1521,7 @@ export function App({
         >
           <CanvasAccount
             account={account}
+            invitationEntry={state.invitationEntry}
             forAi={accountOpen === "ai"}
             onGuide={openConnectionGuide}
             connected={

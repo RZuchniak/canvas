@@ -13,6 +13,11 @@
 	header @entry Cache-Control "no-cache"
 	route {
 		import {$CANVAS_ROUTE_DIR}/accounts.caddy
+		handle /api/config {
+			header Content-Type application/json
+			header Cache-Control "no-store"
+			respond `{"invitationEntry":true}` 200
+		}
 		handle /api/board-instance-move {
 			header Content-Type application/json
 			header Cache-Control "no-store"

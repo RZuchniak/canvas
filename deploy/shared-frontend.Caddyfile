@@ -14,6 +14,11 @@
 	header @entry Cache-Control "no-cache"
 	route {
 		import /etc/caddy/accounts.caddy
+		handle /api/config {
+			header Content-Type application/json
+			header Cache-Control "no-store"
+			respond `{"invitationEntry":true}` 200
+		}
 		handle /control/* {
 			respond "Not found" 404
 		}

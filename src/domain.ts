@@ -137,6 +137,7 @@ export interface Draft {
   body: string;
 }
 export interface CanvasState {
+  invitationEntry?: boolean;
   instance: CanvasInstance | null;
   organizationAvailable: boolean;
   organizationMember: boolean;

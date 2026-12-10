@@ -11,6 +11,57 @@ import { LandingArt } from "./LandingArt";
 import { QuietBoundary } from "./QuietBoundary";
 import type { CanvasActions, CanvasState } from "../domain";
 import { instanceOrigin, type parseInstanceSetup } from "../instances";
+import type { ConnectedInstance } from "../connected-instances";
+import { InstanceSwitcher } from "./InstanceSwitcher";
+
+export function InvitationPaste({
+  onInvitation,
+}: {
+  onInvitation: (value: string) => void;
+}) {
+  const [invitation, setInvitation] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="invite-inline"
+      onSubmit={(event) => {
+        event.preventDefault();
+        try {
+          onInvitation(invitation.trim());
+          setError("");
+        } catch (failure) {
+          setError(
+            failure instanceof Error ? failure.message : String(failure),
+          );
+        }
+      }}
+    >
+      <label className="field">
+        Invitation link
+        <span className="input-row">
+          <input
+            type="url"
+            value={invitation}
+            required
+            placeholder="Paste the link you were sent"
+            onChange={(event) => {
+              setInvitation(event.target.value);
+              setError("");
+            }}
+          />
+          <button className="button primary" disabled={!invitation.trim()}>
+            Open invitation
+          </button>
+        </span>
+      </label>
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
 
 export function InstanceConnectionGuide({
   setup,
@@ -187,6 +238,8 @@ export function ConnectionDialog({
   settings,
   onGuide,
   onLocal,
+  remembered = [],
+  onSelectInstance,
   onAccount,
   onClose,
   landing = false,
@@ -199,6 +252,8 @@ export function ConnectionDialog({
   settings: boolean;
   onGuide: () => void;
   onLocal?: () => void;
+  remembered?: ConnectedInstance[];
+  onSelectInstance?: (instance: ConnectedInstance) => void;
   onAccount?: () => void;
   onClose: () => void;
   landing?: boolean;
@@ -207,13 +262,13 @@ export function ConnectionDialog({
   behindDialog?: boolean;
   onInvitation?: (value: string) => void;
 }) {
-  const online = state.status === "online";
+  const online = state.status === "online" &&
+    (!state.invitationEntry || !!state.admission?.admitted ||
+      state.boards.length > 0 || state.workspaces.length > 0 || state.organizationMember);
   const [nameOverride, setName] = useState<string>();
   const name = nameOverride ?? state.displayName;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [invitation, setInvitation] = useState("");
-  const [inviteError, setInviteError] = useState("");
   const profileForm = useId();
   const canClose = settings || (online && !!state.displayName);
   const run = async (action: () => Promise<void>) => {
@@ -232,7 +287,9 @@ export function ConnectionDialog({
     ? "Connection settings"
     : online
       ? "Set up your profile"
-      : "Open your workspace";
+      : state.invitationEntry
+        ? "Join a workspace"
+        : "Open your workspace";
   const drawLocally = landing && onLocal && (
     <button className="button" type="button" onClick={onLocal}>
       <PenLine size={16} />
@@ -241,6 +298,26 @@ export function ConnectionDialog({
   );
   const content = (
     <>
+      {landing && remembered.length > 0 && onSelectInstance && (
+        <InstanceSwitcher
+          active={online ? state.instance : null}
+          instances={remembered}
+          onLocal={onLocal}
+          onInstance={onSelectInstance}
+          onConnect={onGuide}
+          connectLabel={
+            state.invitationEntry ? "Join with an invitation" : undefined
+          }
+        />
+      )}
+      {!online && state.invitationEntry && (
+        <p className="onboarding-description">
+          Paste the Canvas invitation your host sent you, or draw locally.
+        </p>
+      )}
+      {state.invitationEntry && onInvitation && (
+        <InvitationPaste onInvitation={onInvitation} />
+      )}
       {online && (
         <form
           id={profileForm}
@@ -302,7 +379,7 @@ export function ConnectionDialog({
           </div>
         </div>
       )}
-      {(settings || landing || !online) && (
+      {!state.invitationEntry && (settings || landing || !online) && (
         <ConnectForm
           key={`${state.endpoint}|${state.database}`}
           state={state}
@@ -333,45 +410,8 @@ export function ConnectionDialog({
           Connecting to your server…
         </p>
       )}
-      {onInvitation && (
-        <form
-          className="invite-inline"
-          onSubmit={(event) => {
-            event.preventDefault();
-            try {
-              onInvitation(invitation.trim());
-              setInviteError("");
-            } catch (failure) {
-              setInviteError(
-                failure instanceof Error ? failure.message : String(failure),
-              );
-            }
-          }}
-        >
-          <label className="field">
-            Have an invitation link?
-            <span className="input-row">
-              <input
-                type="url"
-                value={invitation}
-                required
-                placeholder="Paste the link you were sent"
-                onChange={(event) => {
-                  setInvitation(event.target.value);
-                  setInviteError("");
-                }}
-              />
-              <button className="button" disabled={!invitation.trim()}>
-                Open
-              </button>
-            </span>
-          </label>
-          {inviteError && (
-            <p className="inline-error" role="alert">
-              {inviteError}
-            </p>
-          )}
-        </form>
+      {!state.invitationEntry && onInvitation && (
+        <InvitationPaste onInvitation={onInvitation} />
       )}
       {state.authEnabled && (
         <div className="connection-options">

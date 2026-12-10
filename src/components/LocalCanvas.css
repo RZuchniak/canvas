@@ -33,20 +33,10 @@
   border-bottom: 1px solid #e8e9ed;
   background: #fff;
 }
-.local-canvas-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-.local-canvas-brand > div {
-  display: grid;
-  gap: 1px;
-}
-.local-canvas-brand strong {
-  color: #293344;
-  font-size: 15px;
-  font-weight: 700;
+.local-canvas-header > .instance-switcher {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 230px;
 }
 .local-board-nav {
   display: flex;
@@ -98,17 +88,6 @@
 }
 .local-new-board:hover {
   background: #f7f8fa;
-}
-.local-canvas-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: #4162ed;
-  color: white;
-  font-size: 18px;
-  font-weight: 700;
 }
 .local-canvas-actions {
   display: flex;

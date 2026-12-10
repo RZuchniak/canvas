@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import type { ConnectedInstance } from "./connected-instances";
 
 const LocalCanvas = lazy(() => import("./components/LocalCanvas"));
 const SharedCanvas = lazy(() => import("./App"));
@@ -31,6 +32,8 @@ function shouldOpenSharedCanvas() {
 export default function CanvasEntry() {
   const [shared, setShared] = useState(shouldOpenSharedCanvas);
   const [archive, setArchive] = useState<File | null>(null);
+  const [requestedInstance, setRequestedInstance] =
+    useState<ConnectedInstance | null>(null);
 
   useEffect(() => {
     const boardId = shared ? pendingCopy() : null;
@@ -57,6 +60,7 @@ export default function CanvasEntry() {
       const next = shouldOpenSharedCanvas();
       if (!next) {
         setArchive(null);
+        setRequestedInstance(null);
         rememberCopy(null);
       }
       setShared(next);
@@ -69,10 +73,16 @@ export default function CanvasEntry() {
     };
   }, []);
 
-  const open = (next: boolean, file: File | null = null, boardId?: string) => {
+  const open = (
+    next: boolean,
+    file: File | null = null,
+    boardId?: string,
+    instance: ConnectedInstance | null = null,
+  ) => {
     history.pushState({}, "", next ? "/?mode=shared" : "/?mode=local");
     rememberCopy(boardId ?? null);
     setArchive(file);
+    setRequestedInstance(instance);
     setShared(next);
   };
 
@@ -87,6 +97,7 @@ export default function CanvasEntry() {
       {shared ? (
         <SharedCanvas
           localArchive={archive}
+          requestedInstance={requestedInstance}
           onLocalArchiveCopied={() => {
             rememberCopy(null);
             setArchive(null);
@@ -98,6 +109,7 @@ export default function CanvasEntry() {
       ) : (
         <LocalCanvas
           onConnect={() => open(true)}
+          onInstance={(instance) => open(true, null, undefined, instance)}
           onPublish={(file, boardId) => open(true, file, boardId)}
         />
       )}
