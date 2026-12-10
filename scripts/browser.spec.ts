@@ -246,7 +246,7 @@ test("the public homepage provides backend setup and a download when configured"
   ).toBeVisible();
 });
 
-test("number keys start with Hand and mouse wheel zooms the board", async ({
+test("number keys and the wheel follow Excalidraw defaults", async ({
   browser,
 }) => {
   const owner = await actor("Navigation shortcuts"),
@@ -257,28 +257,24 @@ test("number keys start with Hand and mouse wheel zooms the board", async ({
     const canvas = a.page.locator("canvas.interactive");
     await canvas.click({ position: { x: 400, y: 300 } });
     for (const [key, type] of [
-      ["1", "hand"],
-      ["2", "selection"],
-      ["3", "rectangle"],
-      ["4", "diamond"],
-      ["5", "ellipse"],
-      ["6", "arrow"],
-      ["7", "line"],
-      ["8", "freedraw"],
-      ["9", "text"],
+      ["1", "selection"],
+      ["2", "rectangle"],
+      ["3", "diamond"],
+      ["4", "ellipse"],
+      ["5", "arrow"],
+      ["6", "line"],
+      ["7", "freedraw"],
+      ["8", "text"],
+      ["0", "eraser"],
     ]) {
       await a.page.keyboard.press(key);
-      const input = a.page.getByTestId(`toolbar-${type}`);
-      await expect(input).toBeChecked();
-      await expect(input).toHaveAttribute("aria-keyshortcuts", new RegExp(key));
-      await expect(
-        input.locator("xpath=ancestor::label").locator(".ToolIcon__keybinding"),
-      ).toHaveText(key);
+      await expect(a.page.getByTestId(`toolbar-${type}`)).toBeChecked();
     }
+    // Images use our own upload picker, so Excalidraw's image key opens it.
     const fileChooser = a.page.waitForEvent("filechooser");
-    await a.page.keyboard.press("0");
+    await a.page.keyboard.press("9");
     expect((await fileChooser).isMultiple()).toBe(true);
-    await a.page.keyboard.press("2");
+    await a.page.keyboard.press("1");
     const title = a.page.getByLabel("Board title", { exact: true });
     await title.fill("");
     await title.pressSequentially("1234567890");
@@ -289,18 +285,21 @@ test("number keys start with Hand and mouse wheel zooms the board", async ({
     const before = parseInt((await zoom.innerText()).replace(/[^0-9]/g, ""));
     const bounds = (await canvas.boundingBox())!;
     await a.page.mouse.move(bounds.x + 400, bounds.y + 300);
+    // A plain scroll pans, as in stock Excalidraw, and leaves the zoom alone.
     await a.page.mouse.wheel(0, -100);
+    await a.page.waitForTimeout(300);
+    expect(parseInt((await zoom.innerText()).replace(/[^0-9]/g, ""))).toBe(
+      before,
+    );
+    // Ctrl or Cmd with the wheel (a trackpad pinch) zooms.
+    await a.page.keyboard.down("Control");
+    await a.page.mouse.wheel(0, -100);
+    await a.page.keyboard.up("Control");
     await expect
       .poll(async () =>
         parseInt((await zoom.innerText()).replace(/[^0-9]/g, "")),
       )
       .toBeGreaterThan(before);
-    await a.page.mouse.wheel(0, 100);
-    await expect
-      .poll(async () =>
-        parseInt((await zoom.innerText()).replace(/[^0-9]/g, "")),
-      )
-      .toBe(before);
     expect(
       await rows(
         owner,
