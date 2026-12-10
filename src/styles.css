@@ -11955,3 +11955,9 @@ body:has(.editor-shell) .toaster {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.onboarding-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

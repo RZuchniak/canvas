@@ -23,16 +23,25 @@ async function drawLocalRectangle(page: import("@playwright/test").Page) {
   await page.mouse.up();
 }
 
-test("a fresh visitor draws and reloads a board without a server", async ({
+test("a fresh visitor can choose local drawing from the landing page", async ({
   page,
 }) => {
+  await page.goto("http://127.0.0.1:5173/");
+  await expect(
+    page.getByRole("heading", {
+      name: /Set up your profile|Open your workspace/,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: /Have an invitation link/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Draw locally", exact: true }).click();
   const apiRequests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/") || path.startsWith("/v1/"))
       apiRequests.push(path);
   });
-  await page.goto("http://127.0.0.1:5173/");
   const drawing = page.getByRole("region", { name: "Drawing board" });
   await drawLocalRectangle(page);
   await expect(

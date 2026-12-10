@@ -22,26 +22,10 @@ function rememberCopy(boardId: string | null) {
 }
 
 function shouldOpenSharedCanvas() {
-  if (import.meta.env.MODE === "mock") return true;
-  const url = new URL(location.href);
-  if (url.searchParams.get("mode") === "local") return false;
-  if (
-    url.searchParams.get("mode") === "shared" ||
-    url.pathname !== "/" ||
-    url.hash.length > 1 ||
-    ["code", "error", "invite", "workspaceInvite", "organizationInvite"].some(
-      (key) => url.searchParams.has(key),
-    )
-  )
-    return true;
-  if (typeof history.state?.canvasShared === "boolean")
-    return history.state.canvasShared;
-  if (pendingCopy()) return true;
-  try {
-    return !!localStorage.getItem("canvas.connection");
-  } catch {
-    return false;
-  }
+  return (
+    import.meta.env.MODE === "mock" ||
+    new URLSearchParams(location.search).get("mode") !== "local"
+  );
 }
 
 export default function CanvasEntry() {
@@ -49,9 +33,6 @@ export default function CanvasEntry() {
   const [archive, setArchive] = useState<File | null>(null);
 
   useEffect(() => {
-    if (!location.search && !location.hash && location.pathname === "/") {
-      history.replaceState({ ...history.state, canvasShared: shared }, "");
-    }
     const boardId = shared ? pendingCopy() : null;
     if (!boardId) return;
     let active = true;
@@ -89,11 +70,7 @@ export default function CanvasEntry() {
   }, []);
 
   const open = (next: boolean, file: File | null = null, boardId?: string) => {
-    history.pushState(
-      { canvasShared: next },
-      "",
-      next ? "/?mode=shared" : "/?mode=local",
-    );
+    history.pushState({}, "", next ? "/?mode=shared" : "/?mode=local");
     rememberCopy(boardId ?? null);
     setArchive(file);
     setShared(next);

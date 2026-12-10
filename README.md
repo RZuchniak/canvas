@@ -8,7 +8,7 @@ The working flows include private boards, workspaces and named member invitation
 
 ## Draw first, share when ready
 
-In this build, a new visitor can open the home page and start drawing. Name, create and switch between local boards in the toolbar. Drawings and images autosave in this browser's IndexedDB. Download a portable copy to keep it outside browser storage. **Connect or join** opens the shared workspace, where you can connect to an instance or use a guest invitation. **Share a copy** lets you choose an instance and confirm where the board will be uploaded. The local original stays in your browser.
+The home page introduces the shared workspace and lets visitors choose **Draw locally** without setting up a profile. Name, create and switch between local boards in the toolbar. Drawings and images autosave in this browser's IndexedDB. Download a portable copy to keep it outside browser storage. **Connect or join** opens the shared workspace, where you can connect to an instance or use a guest invitation. **Share a copy** lets you choose an instance and confirm where the board will be uploaded. The local original stays in your browser.
 
 For a workshop on the same network, start an unpacked Linux release with `./canvas start --lan YOUR_LAN_IP`. Trust the exported certificate on participating devices and use the printed link. [Same-LAN setup](docs/self-hosting.md#same-lan-host)
 

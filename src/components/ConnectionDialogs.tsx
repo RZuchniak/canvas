@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, Server } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  PenLine,
+  Server,
+} from "lucide-react";
 import { Modal } from "../App";
 import { LandingArt } from "./LandingArt";
 import { QuietBoundary } from "./QuietBoundary";
@@ -227,6 +233,12 @@ export function ConnectionDialog({
     : online
       ? "Set up your profile"
       : "Open your workspace";
+  const drawLocally = landing && onLocal && (
+    <button className="button" type="button" onClick={onLocal}>
+      <PenLine size={16} />
+      Draw locally
+    </button>
+  );
   const content = (
     <>
       {online && (
@@ -242,7 +254,7 @@ export function ConnectionDialog({
         >
           {!settings && (
             <p className="onboarding-description">
-              Use the name teammates should see on the board.
+              Choose the name teammates will see when you join a shared board.
             </p>
           )}
           <label className="field">
@@ -257,12 +269,21 @@ export function ConnectionDialog({
             />
           </label>
           {landing && (
-            <button className="button primary" disabled={busy || !name.trim()}>
-              {busy ? "Saving…" : "Continue to boards"}
-              <ArrowRight size={16} />
-            </button>
+            <div className="onboarding-choices">
+              <button
+                className="button primary"
+                disabled={busy || !name.trim()}
+              >
+                {busy ? "Saving…" : "Continue to boards"}
+                <ArrowRight size={16} />
+              </button>
+              {drawLocally}
+            </div>
           )}
         </form>
+      )}
+      {!online && drawLocally && (
+        <div className="onboarding-choices">{drawLocally}</div>
       )}
       {settings && (
         <div className="connection-summary">
@@ -385,11 +406,6 @@ export function ConnectionDialog({
           <span>Saved instances and AI credits</span>
         </p>
       )}
-      {landing && onLocal && (
-        <button className="text-button" type="button" onClick={onLocal}>
-          Back to local board
-        </button>
-      )}
       {online && !landing && (
         <div className="modal-footer">
           {settings && (
@@ -440,14 +456,19 @@ export function ConnectionDialog({
             canvas
           </div>
           {loading ? (
-            <div className="landing-loading" role="status">
-              <span className="visually-hidden">Loading canvas…</span>
-              <div className="sk-line title" />
-              <div className="sk-line" />
-              <div className="sk-line short" />
-              <div className="sk-field" />
-              <div className="sk-button" />
-            </div>
+            <>
+              <div className="landing-loading" role="status">
+                <span className="visually-hidden">Loading canvas…</span>
+                <div className="sk-line title" />
+                <div className="sk-line" />
+                <div className="sk-line short" />
+                <div className="sk-field" />
+                <div className="sk-button" />
+              </div>
+              {drawLocally && (
+                <div className="onboarding-choices">{drawLocally}</div>
+              )}
+            </>
           ) : (
             <div className="landing-swap" key={title}>
               <h1>{title}</h1>
