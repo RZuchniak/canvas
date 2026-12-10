@@ -692,24 +692,73 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();
   }, [api, canAddComment, startComment]);
+  // Remote cursors arrive a few times a second. Showing each sample as it
+  // lands looks choppy, so every cursor eases toward its latest position on
+  // each animation frame and the loop stops once all of them have arrived.
+  const cursorTargets = useRef(new Map<string, (typeof presence)[number]>());
+  const cursorShown = useRef(new Map<string, { x: number; y: number }>());
+  const cursorFrame = useRef(0);
+  const cursorLast = useRef(0);
+  const drawCursors = useRef<(time: number) => void>(() => {});
+  drawCursors.current = (time: number) => {
+    cursorFrame.current = 0;
+    if (!api) return;
+    const dt = Math.min(100, Math.max(0, time - (cursorLast.current || time)));
+    cursorLast.current = time;
+    // Close about 70% of the gap per 100 ms regardless of frame rate.
+    const ease = 1 - Math.exp(-dt / 80);
+    const collaborators = new Map();
+    let moving = false;
+    for (const [identity, p] of cursorTargets.current) {
+      const shown = cursorShown.current.get(identity) ?? { x: p.x, y: p.y };
+      const dx = p.x - shown.x;
+      const dy = p.y - shown.y;
+      if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {
+        shown.x = p.x;
+        shown.y = p.y;
+      } else {
+        shown.x += dx * ease;
+        shown.y += dy * ease;
+        moving = true;
+      }
+      cursorShown.current.set(identity, shown);
+      collaborators.set(identity, {
+        username: p.name,
+        pointer: { x: shown.x, y: shown.y, tool: "pointer" as const },
+        selectedElementIds: Object.fromEntries(
+          p.selectedIds.map((id) => [id, true]),
+        ),
+        color: collaboratorColor(identity),
+        avatarUrl: undefined,
+      });
+    }
+    api.updateScene({ collaborators: collaborators as never });
+    if (moving) {
+      cursorFrame.current = requestAnimationFrame((t) =>
+        drawCursors.current(t),
+      );
+    } else {
+      cursorLast.current = 0;
+    }
+  };
   useEffect(() => {
     if (!api) return;
-    const collaborators = new Map(
-      presence.map((p) => [
-        p.identity,
-        {
-          username: p.name,
-          pointer: { x: p.x, y: p.y, tool: "pointer" as const },
-          selectedElementIds: Object.fromEntries(
-            p.selectedIds.map((id) => [id, true]),
-          ),
-          color: collaboratorColor(p.identity),
-          avatarUrl: undefined,
-        },
-      ]),
-    );
-    api.updateScene({ collaborators: collaborators as never });
+    cursorTargets.current = new Map(presence.map((p) => [p.identity, p]));
+    for (const identity of cursorShown.current.keys())
+      if (!cursorTargets.current.has(identity))
+        cursorShown.current.delete(identity);
+    if (!cursorFrame.current)
+      cursorFrame.current = requestAnimationFrame((t) =>
+        drawCursors.current(t),
+      );
   }, [api, state.presence, clockTick, state.serverClock]);
+  useEffect(
+    () => () => {
+      if (cursorFrame.current) cancelAnimationFrame(cursorFrame.current);
+      cursorFrame.current = 0;
+    },
+    [],
+  );
   useEffect(() => {
     if (
       !following ||

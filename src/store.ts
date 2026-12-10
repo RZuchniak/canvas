@@ -1964,7 +1964,20 @@ async function importBoard(file: File) {
     if (epoch === sessionEpoch) emit({ importingBoardId: null });
   }
 }
+const PRESENCE_INTERVAL_MS = 80;
 let lastPresence = 0;
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingPresence:
+  | { boardId: string; x: number; y: number; selectedIds: string[] }
+  | undefined;
+function flushPresence() {
+  presenceTimer = undefined;
+  const next = pendingPresence;
+  pendingPresence = undefined;
+  if (!next || state.status !== "online") return;
+  lastPresence = performance.now();
+  void invoke("updatePresence", next, true).catch(() => {});
+}
 export const actions: CanvasActions = {
   async listSecurityReports() {
     const scope = pinSession();
@@ -2374,12 +2387,13 @@ export const actions: CanvasActions = {
   undo: (boardId) => invoke("undo", { boardId, ...op() }),
   redo: (boardId) => invoke("redo", { boardId, ...op() }),
   updatePresence(boardId, x, y, selectedIds) {
-    if (performance.now() - lastPresence < 100 || state.status !== "online")
-      return;
-    lastPresence = performance.now();
-    void invoke("updatePresence", { boardId, x, y, selectedIds }, true).catch(
-      () => {},
-    );
+    if (state.status !== "online") return;
+    // At most one send per interval, and always the newest position: a cursor
+    // that stops inside the interval still gets its final position sent.
+    pendingPresence = { boardId, x, y, selectedIds };
+    const wait = PRESENCE_INTERVAL_MS - (performance.now() - lastPresence);
+    if (wait <= 0) flushPresence();
+    else presenceTimer ??= setTimeout(flushPresence, wait);
   },
   addComment: (boardId, body, x = 0, y = 0, elementId = "") =>
     invoke("addComment", {
