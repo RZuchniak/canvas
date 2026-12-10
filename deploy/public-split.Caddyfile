@@ -1,0 +1,137 @@
+{
+	admin {$CANVAS_CADDY_ADMIN:localhost:2019}
+}
+
+{$CANVAS_SITE::80} {
+	bind {$CANVAS_PROXY_BIND:0.0.0.0}
+	request_body {
+		max_size 11MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+	}
+	route {
+		@shared {
+			path /api/instance /api/assets/* /api/archives/* /api/operator/security-reports /api/operator/security-reports/* /v1/*
+			header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+		}
+		header @shared {
+			Access-Control-Allow-Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+			Access-Control-Allow-Methods "GET, POST, DELETE, OPTIONS"
+			Access-Control-Allow-Headers "Authorization, Content-Type"
+			+Vary Origin
+			defer
+		}
+		@preflight {
+			method OPTIONS
+			path /api/instance /api/assets/* /api/archives/* /api/operator/security-reports /api/operator/security-reports/* /v1/*
+			header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+		}
+		respond @preflight 204
+		@foreign_socket {
+			path_regexp foreign_socket ^/v1/database/[a-z0-9-]+/subscribe$
+			header Origin *
+			not {
+				header Origin {$CANVAS_FRONTEND_ORIGIN:disabled}
+				header Origin {$CANVAS_PUBLIC_URL:http://localhost:8080}
+			}
+		}
+		respond @foreign_socket "This frontend is not enabled on the Canvas instance" 403
+		handle /healthz {
+			respond "ok" 200
+		}
+        handle /control/* {
+            respond "Not found" 404
+        }
+		handle /auth/* {
+			reverse_proxy auth:8080
+		}
+		@identity {
+			method POST
+			path /v1/identity /v1/identity/websocket-token
+		}
+		handle @identity {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		@reads {
+			method GET
+			path_regexp reads ^/v1/(ping|database/[a-z0-9-]+/(subscribe|schema|identity))$
+		}
+		handle @reads {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		@commands {
+			method POST
+			path_regexp commands ^/v1/database/[a-z0-9-]+/(sql|call/[a-z_]+)$
+		}
+		handle @commands {
+			reverse_proxy {$CANVAS_DB_UPSTREAM:database:3000}
+		}
+		# Publish, delete, environment, logs and control APIs never reach the public network.
+		handle /v1/* {
+			respond "Not found" 404
+		}
+		# Board-server API: instance info, images, archives, the operator inbox and the
+		# public security report form. The app itself is not part of this list.
+		@api path /api/* /security/*
+		handle @api {
+			reverse_proxy {$CANVAS_WEB_UPSTREAM:web:8081}
+		}
+		# A standalone install (no separate frontend configured, or the frontend is this
+		# origin) keeps serving its own app. With a separate frontend, this origin
+		# is a board server only and the app comes from that frontend.
+		@standalone expression "{$CANVAS_FRONTEND_ORIGIN:disabled}" in ["disabled", "{$CANVAS_PUBLIC_URL:http://localhost:8080}"]
+		handle @standalone {
+			reverse_proxy {$CANVAS_WEB_UPSTREAM:web:8081}
+		}
+		@home path /
+		handle @home {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+			respond `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Canvas board server</title><body style="font:16px/1.5 system-ui;max-width:32rem;margin:15vh auto;padding:0 1.5rem;color:#27334a"><h1>Canvas board server</h1><p>This address stores boards and handles live edits. It does not serve the app.</p><p>Open Canvas at <a href="{$CANVAS_FRONTEND_ORIGIN:disabled}">{$CANVAS_FRONTEND_ORIGIN:disabled}</a> and connect to this server with an invitation or its address.</p>` 200
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+}
+{$CANVAS_PROXY_HEALTH_SITE::8088} {
+	bind 127.0.0.1
+	respond /healthz "ok" 200
+}
+# Include in the public gateway alongside the board instance's own site block.
+{$CANVAS_HUB_HOST} {
+	bind {$CANVAS_PROXY_BIND:0.0.0.0}
+	root * {$CANVAS_HUB_STATIC_DIR}
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+	}
+	@entry path / /index.html
+	@backendPackage file /downloads/canvas-linux-amd64.tar.gz
+	@servicePaths path /api /api/* /v1 /v1/* /auth/* /security/* /control/*
+	header @entry Cache-Control "no-cache"
+	route {
+		import {$CANVAS_ROUTE_DIR}/accounts.caddy
+		handle /api/config {
+			header Content-Type application/json
+			header Cache-Control "no-store"
+			respond @backendPackage `{"invitationEntry":true,"backendDownload":true}` 200
+			respond `{"invitationEntry":true}` 200
+		}
+		handle /api/board-instance-move {
+			header Content-Type application/json
+			header Cache-Control "no-store"
+			respond `{"origin":"{$CANVAS_PUBLIC_URL}","id":"{$CANVAS_MOVED_INSTANCE_ID}"}` 200
+		}
+		handle @servicePaths {
+			respond "Not found" 404
+		}
+		file_server
+	}
+}
