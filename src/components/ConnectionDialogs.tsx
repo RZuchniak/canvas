@@ -398,6 +398,9 @@ export function ConnectionDialog({
           {!settings && (
             <p className="onboarding-description">
               Choose the name teammates will see when you join a shared board.
+              Your access is stored as a key in this browser. Ask the host for
+              an account if you need to keep it permanently or use another
+              device.
             </p>
           )}
           <label className="field">

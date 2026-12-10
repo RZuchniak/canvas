@@ -27,6 +27,7 @@ Recent changes close the missing threaded-reply and server-clock gaps and comple
 
 | Area | Remaining work |
 | --- | --- |
+| Account signup from an invitation | Guests join with a browser-held key, and permanent accounts are operator-created (`./canvas user-add`). Planned: an invitation link carries a signup code and opens a create-account page on the instance, so the new account redeems the invitation and access follows it. This needs a registration endpoint in `scripts/organization-auth.mjs` (rate-limited, gated by the code); no Rust change. The public demo must first move from browser identities to instance sign-in, which changes the trusted issuer and requires re-enrolling the administrator and existing boards. A later option is upgrading a guest to an account by linking its grants to the new identity, which needs a new reducer and a republish. |
 | Packaging and maintenance | The versioned Linux amd64 package passed fresh install and a backup-backed upgrade to 0.1.4 in the lab. Rehearse a packaged rollback and a database runtime upgrade, complete dependency and redistribution review, and establish the upstream maintainer reporting channel. |
 | Interrupted import recovery | The updated backend keeps unfinished destinations visible only to the importer and publishes the board after verifying scene, asset and metadata counts. Cancellation keeps the destination private. The remaining work is an operator cleanup or user resume flow for interrupted imports and their retained assets. |
 
