@@ -29,24 +29,50 @@ export function BackendSetupDialog({
       onClose={onClose}
     >
       <p className="onboarding-description">
-        Run Canvas on a Linux x86-64 server with Docker Engine and Docker
-        Compose v2. Point a DNS hostname at the server and allow inbound TCP
-        ports 80 and 443.
+        Run a board server on a laptop for a quick trial, or on a Linux server
+        for something that stays up.
       </p>
-      {available ? (
-        <a
-          className="button primary"
-          href="/downloads/canvas-linux-amd64.tar.gz"
-          download
-        >
-          <Download size={16} /> Download Linux backend
-        </a>
-      ) : (
-        <p className="onboarding-description">
-          A packaged download is unavailable on this frontend. Repository
-          collaborators can build the package from the source.
+      <section className="guide-setup">
+        <h3>Try it from a laptop</h3>
+        <p>
+          On a Mac, Windows or Linux laptop with Docker Desktop, you can run a
+          server without opening any ports. The script below starts Canvas and a
+          temporary Cloudflare address that guests can open. The address changes
+          every time you restart it, so use this for trials and demos.
         </p>
-      )}
+        <pre>
+          {
+            "git clone https://github.com/RZuchniak/canvas\ncd canvas\n./scripts/host-on-laptop.sh"
+          }
+        </pre>
+        <p>
+          <a href="https://github.com/RZuchniak/canvas/blob/main/docs/host-on-your-laptop.md">
+            Laptop hosting guide
+          </a>
+        </p>
+      </section>
+      <section className="guide-setup">
+        <h3>Run it on a server</h3>
+        <p className="onboarding-description">
+          Run Canvas on a Linux x86-64 server with Docker Engine and Docker
+          Compose v2. Point a DNS hostname at the server and allow inbound TCP
+          ports 80 and 443.
+        </p>
+        {available ? (
+          <a
+            className="button primary"
+            href="/downloads/canvas-linux-amd64.tar.gz"
+            download
+          >
+            <Download size={16} /> Download Linux backend
+          </a>
+        ) : (
+          <p className="onboarding-description">
+            A packaged download is unavailable on this frontend. Repository
+            collaborators can build the package from the source.
+          </p>
+        )}
+      </section>
       <section className="guide-setup">
         <h3>Install the downloaded package</h3>
         <p>

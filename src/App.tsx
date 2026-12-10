@@ -713,6 +713,7 @@ export function App({
                   onLocal={onOpenLocalWorkspace}
                   onInstance={openSavedInstance}
                   onConnect={openConnectionGuide}
+                  onHost={() => setBackendSetupOpen(true)}
                   connectLabel={
                     state.invitationEntry
                       ? "Join with an invitation"

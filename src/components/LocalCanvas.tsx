@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import type {
   AppState,
@@ -29,6 +37,13 @@ import {
 import { InstanceSwitcher } from "./InstanceSwitcher";
 import { BoardThumbnail, sceneFromElements } from "./BoardThumbnail";
 import "./LocalCanvas.css";
+
+// The host guide shares dialog chrome with the shared app, so load it only on demand.
+const BackendSetupDialog = lazy(() =>
+  import("./ConnectionDialogs").then((m) => ({
+    default: m.BackendSetupDialog,
+  })),
+);
 
 const LOCAL_BOARD_ID = "quick-board";
 const ACTIVE_BOARD_KEY = "canvas.active-local-board.v1";
@@ -79,6 +94,7 @@ export default function LocalCanvas({
   const [showBoards, setShowBoards] = useState(localBoardsView);
   const [boardTitle, setBoardTitle] = useState("");
   const [switching, setSwitching] = useState(false);
+  const [hostGuide, setHostGuide] = useState(false);
   const [status, setStatus] = useState("");
   const [storageError, setStorageError] = useState(false);
   const latest = useRef<LocalBoard | null>(null);
@@ -414,6 +430,7 @@ export default function LocalCanvas({
           instances={instances}
           onLocal={() => openView(true)}
           onConnect={connect}
+          onHost={() => setHostGuide(true)}
           connectLabel="Join with an invitation"
           onInstance={(instance) =>
             void runAction(async () => {
@@ -575,6 +592,14 @@ export default function LocalCanvas({
           name="Canvas local board"
         />
       </section>
+      {hostGuide && (
+        <Suspense fallback={null}>
+          <BackendSetupDialog
+            available={false}
+            onClose={() => setHostGuide(false)}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }
