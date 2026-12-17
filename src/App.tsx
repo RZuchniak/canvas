@@ -44,6 +44,7 @@ import {
   InvitationPaste,
 } from "./components/ConnectionDialogs";
 import { useCanvasAccount } from "./control-plane";
+import { tokenKey } from "./instance-keys";
 import { CommandRecovery } from "./components/CommandRecovery";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { WorkspaceAvatar } from "./components/WorkspaceSwitcher";
@@ -1640,6 +1641,16 @@ export function App({
         >
           <CanvasAccount
             account={account}
+            onKeysRemoved={(names) => {
+              // The open connection still holds a key that signing out removed.
+              if (
+                state.instance &&
+                names.includes(
+                  tokenKey(state.instance.origin, state.instance.id),
+                )
+              )
+                actions.signOut();
+            }}
             invitationEntry={state.invitationEntry}
             forAi={accountOpen === "ai"}
             onGuide={openConnectionGuide}

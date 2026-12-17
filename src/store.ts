@@ -56,6 +56,7 @@ import {
 import { leaseTargets, leaseTokens } from "./edit-leases";
 import { generatedBoardElements, type AiBoardPlan } from "./templates";
 import { rememberConnectedInstance } from "./connected-instances";
+import { tokenKey as identityTokenKey } from "./instance-keys";
 
 const persisted = <T>(key: string, fallback: T): T => {
   try {
@@ -667,7 +668,7 @@ const op = () => {
   return { opId: crypto.randomUUID(), issuedAt: BigInt(Math.floor(now)) };
 };
 const tokenKey = (endpoint = state.endpoint, database = state.database) =>
-  `canvas.token:${endpoint}:${database}`;
+  identityTokenKey(endpoint, database);
 const randomInviteToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (value) =>
     value.toString(16).padStart(2, "0"),

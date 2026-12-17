@@ -1,6 +1,25 @@
 # Canvas account service pilot
 
-The Canvas-operated service provides accounts, saved backend addresses, AI credit balances, and inference. Canvas identities on each self-hosted backend continue to control board access. The account service saves the backend’s address and instance ID when a user chooses **Save connected backend**. It uses the ID to detect a different database at the saved address. Board contents and backend credentials stay with the user's backend and browser. The inference service receives the entered prompt and the instructions for generating a starter board.
+The Canvas-operated service provides accounts, saved backend addresses, AI credit balances, and inference. Canvas identities on each self-hosted backend continue to control board access. The account also holds a [key vault](#key-vault), encrypted in the browser, so the same identity can be used from another device. The account service saves the backend’s address and instance ID when a user chooses **Save connected backend**. It uses the ID to detect a different database at the saved address. Board contents stay with the user's backend. Backend keys leave the browser only inside the encrypted vault. The inference service receives the entered prompt and the instructions for generating a starter board.
+
+## Key vault
+
+A browser's access to a backend is a database identity token kept in that browser. **Save current instance** (or **Save key**) adds that token to the account's vault. Signing in elsewhere restores it, with the same boards and roles.
+
+- **Derivation.** The browser runs PBKDF2-SHA256 (600,000 iterations, salted with the email address) on the password, then HKDF splits the result into a sign-in key and a wrapping key. The service receives the sign-in key and stores a scrypt hash of it. It does not receive the password or the wrapping key.
+- **Encryption.** A random AES-256-GCM vault key is stored wrapped by the wrapping key, and encrypts the list of backend tokens.
+- **Locking.** The decrypted vault is held in memory. After a reload, enter the password again to save, forget or restore keys.
+- **Restoring.** Unlocking adds keys the browser does not have. If the browser already has a different identity for a backend, it is replaced only when the user selects **Use saved key**; the old token is kept under `canvas.token-backup:` in browser storage.
+- **Signing out** removes the tokens that the vault brought to that browser.
+- **Older accounts** send the password once more at their next sign-in, and are then converted. An older account service cannot sign in a converted account, so restore `accounts.sqlite` from a backup if you roll the service back.
+
+What this does not protect:
+
+- A stolen account database can be attacked by guessing passwords. A weak password can be found.
+- Whoever serves the frontend can change its code and capture passwords or tokens.
+- A forgotten password loses the vault. There is no reset or recovery key. Browsers that already hold the tokens keep working, and a backend's operator or board owners can grant a new identity access.
+- A vault token grants that identity until the backend revokes its access. Changing the account password is not supported.
+- Only the database's own identities are stored. Sign-in tokens from an identity provider expire and are left out.
 
 ## Explore locally
 

@@ -1,6 +1,13 @@
 import { useId, useState } from "react";
 import { ArrowRight, Server } from "lucide-react";
 import type { SavedBackend, useCanvasAccount } from "../control-plane";
+import {
+  isPortableToken,
+  sameIdentity,
+  storedToken,
+  tokenKey,
+  replaceWithVaultKey,
+} from "../instance-keys";
 
 export function CanvasAccount({
   account,
@@ -9,6 +16,7 @@ export function CanvasAccount({
   forAi,
   onGuide,
   invitationEntry,
+  onKeysRemoved,
 }: {
   account: ReturnType<typeof useCanvasAccount>;
   connected: SavedBackend | null;
@@ -16,6 +24,7 @@ export function CanvasAccount({
   forAi: boolean;
   onGuide: () => void;
   invitationEntry?: boolean;
+  onKeysRemoved: (storageNames: string[]) => void;
 }) {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState("");
@@ -42,6 +51,19 @@ export function CanvasAccount({
   const matchesConnection = (backend: SavedBackend) =>
     backend.origin === connected?.origin &&
     backend.instanceId === connected.instanceId;
+  const locked = !!profile && !account.keys;
+  const vaultEntry = (backend: SavedBackend) =>
+    account.keys?.find(
+      (entry) =>
+        entry.origin === backend.origin &&
+        entry.instanceId === backend.instanceId,
+    );
+  const keyState = (backend: SavedBackend) => {
+    const entry = vaultEntry(backend);
+    const local = storedToken(backend);
+    if (!entry) return locked || !isPortableToken(local) ? "none" : "unsaved";
+    return local && !sameIdentity(local, entry.token) ? "differs" : "saved";
+  };
 
   return (
     <>
@@ -66,7 +88,38 @@ export function CanvasAccount({
                   <div>
                     <strong>{item.origin}</strong>
                     {matchesConnection(item) && <span>Connected</span>}
+                    {keyState(item) === "saved" && <span>Key saved</span>}
+                    {keyState(item) === "differs" && (
+                      <span>
+                        This browser uses a different key from your saved one
+                      </span>
+                    )}
                   </div>
+                  {keyState(item) === "differs" && (
+                    <button
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Use saved key for ${item.origin}`}
+                      onClick={() =>
+                        void run(async () => {
+                          replaceWithVaultKey(vaultEntry(item)!);
+                          await connect(item);
+                        })
+                      }
+                    >
+                      Use saved key
+                    </button>
+                  )}
+                  {keyState(item) === "unsaved" && (
+                    <button
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Save key for ${item.origin}`}
+                      onClick={() => void run(() => account.save(item))}
+                    >
+                      Save key
+                    </button>
+                  )}
                   {!matchesConnection(item) && (
                     <button
                       className="button"
@@ -79,7 +132,7 @@ export function CanvasAccount({
                   )}
                   <button
                     className="text-button"
-                    disabled={busy}
+                    disabled={busy || locked}
                     aria-label={`Forget saved instance ${item.origin}`}
                     onClick={() => void run(() => account.remove(item.origin))}
                   >
@@ -90,9 +143,36 @@ export function CanvasAccount({
             </ul>
           ) : (
             <p className="onboarding-description">
-              Save a connected instance to find it again when you sign in on
-              another device.
+              Save a connected instance to open it with the same access when you
+              sign in on another device.
             </p>
+          )}
+          {locked && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(async () => {
+                  await account.authenticate(false, profile.email, password);
+                  setPassword("");
+                });
+              }}
+            >
+              <label className="field">
+                Password
+                <input
+                  type="password"
+                  required
+                  maxLength={128}
+                  autoComplete="current-password"
+                  disabled={busy}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              <button className="button" disabled={busy}>
+                {busy ? "Unlocking…" : "Unlock saved keys"}
+              </button>
+            </form>
           )}
           {connected && currentSaved && !matchesConnection(currentSaved) && (
             <p className="inline-error">
@@ -128,7 +208,9 @@ export function CanvasAccount({
             <button
               className="button"
               disabled={busy}
-              onClick={() => void run(account.signOut)}
+              onClick={() =>
+                void run(async () => onKeysRemoved(await account.signOut()))
+              }
             >
               Sign out
             </button>
@@ -214,7 +296,8 @@ export function CanvasAccount({
                   id={`${credentialsId}-password-hint`}
                   className="field-hint"
                 >
-                  Use at least 10 characters.
+                  Use at least 10 characters. Canvas cannot reset it, and your
+                  saved keys cannot be recovered without it.
                 </span>
               )}
             </div>

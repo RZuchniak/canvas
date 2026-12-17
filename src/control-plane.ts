@@ -1,5 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AiBoardPlan } from "./templates";
+import {
+  isPortableToken,
+  removeRestoredKeys,
+  restoreMissingKeys,
+  storedToken,
+} from "./instance-keys";
+import {
+  accountEmail,
+  createVaultKey,
+  deriveAccountKeys,
+  openVault,
+  openVaultKey,
+  sealVault,
+  type VaultEntry,
+} from "./vault";
 
 export type SavedBackend = { origin: string; instanceId: string };
 type Profile = { email: string; credits: number; backends: SavedBackend[] };
@@ -11,6 +26,16 @@ type Capability = {
 };
 const service = "/control/v1";
 const sessionKey = "canvas.account.session";
+type Vault = { data: string | null; revision: number };
+
+class ServiceError extends Error {
+  constructor(
+    message: string,
+    readonly detail: { upgrade?: boolean; stale?: boolean },
+  ) {
+    super(message);
+  }
+}
 
 async function api<T>(
   path: string,
@@ -33,7 +58,10 @@ async function api<T>(
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data)
-    throw new Error(data?.error || "Canvas account service is unavailable.");
+    throw new ServiceError(
+      data?.error || "Canvas account service is unavailable.",
+      data ?? {},
+    );
   return data;
 }
 
@@ -43,6 +71,38 @@ export function useCanvasAccount() {
   const [token, setToken] = useState(
     () => sessionStorage.getItem(sessionKey) || "",
   );
+  // The vault key and the decrypted keys live only in memory, so a reload locks
+  // the vault until the password is entered again.
+  const vaultKey = useRef<CryptoKey | null>(null);
+  const [keys, setKeys] = useState<VaultEntry[] | null>(null);
+
+  async function readVault(credential: string, key: CryptoKey, email: string) {
+    const vault = await api<Vault>("/vault", "GET", credential);
+    return {
+      revision: vault.revision,
+      entries: vault.data ? await openVault(key, email, vault.data) : [],
+    };
+  }
+  async function changeVault(change: (entries: VaultEntry[]) => VaultEntry[]) {
+    const key = vaultKey.current;
+    if (!key || !profile) throw new Error("Unlock your saved keys first.");
+    for (let attempt = 0; ; attempt++) {
+      const { entries, revision } = await readVault(token, key, profile.email);
+      const next = change(entries);
+      try {
+        await api<Vault>("/vault", "PUT", token, {
+          data: await sealVault(key, profile.email, next),
+          revision,
+        });
+        setKeys(next);
+        return;
+      } catch (failure) {
+        const stale = failure instanceof ServiceError && failure.detail.stale;
+        if (!stale || attempt) throw failure;
+      }
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     void api<Capability>("/info", "GET", "", undefined, controller.signal)
@@ -64,33 +124,69 @@ export function useCanvasAccount() {
   return {
     capability,
     profile,
+    keys,
     async authenticate(
       signup: boolean,
       email: string,
       password: string,
       signupCode?: string,
     ) {
-      const { token: credential, ...account } = await api<
-        Profile & { token: string }
-      >(signup ? "/sign-up" : "/sign-in", "POST", "", {
-        email,
-        password,
-        ...(signupCode ? { signupCode } : {}),
-      });
+      const address = accountEmail(email);
+      const { authKey, wrapKey } = await deriveAccountKeys(address, password);
+      type Session = Profile & { token: string; protectedKey: string };
+      const enter = (body: object) =>
+        api<Session>(signup ? "/sign-up" : "/sign-in", "POST", "", body);
+      const base = { email: address, authKey };
+      const fresh = async () =>
+        (await createVaultKey(wrapKey, address)).protectedKey;
+      let session: Session;
+      if (signup)
+        session = await enter({
+          ...base,
+          protectedKey: await fresh(),
+          ...(signupCode ? { signupCode } : {}),
+        });
+      else
+        session = await enter(base).catch(async (failure) => {
+          if (!(failure instanceof ServiceError && failure.detail.upgrade))
+            throw failure;
+          // Accounts made before the key vault send the password one last time.
+          return enter({ ...base, password, protectedKey: await fresh() });
+        });
+      const { token: credential, protectedKey, ...account } = session;
+      const key = await openVaultKey(wrapKey, protectedKey, address);
+      const { entries } = await readVault(credential, key, address);
+      restoreMissingKeys(entries);
+      vaultKey.current = key;
+      setKeys(entries);
       sessionStorage.setItem(sessionKey, credential);
       setToken(credential);
       setProfile(account);
     },
+    /** Returns the browser storage names whose restored keys were removed. */
     async signOut() {
-      await api("/session", "DELETE", token);
+      // An expired session or an unreachable service must not leave the keys behind.
+      await api("/session", "DELETE", token).catch(() => {});
       sessionStorage.removeItem(sessionKey);
+      vaultKey.current = null;
+      setKeys(null);
       setToken("");
       setProfile(null);
+      return removeRestoredKeys();
     },
     async save(backend: SavedBackend) {
       setProfile(await api<Profile>("/backends", "PUT", token, backend));
+      const current = storedToken(backend);
+      if (vaultKey.current && isPortableToken(current))
+        await changeVault((entries) => [
+          ...entries.filter((entry) => entry.origin !== backend.origin),
+          { ...backend, token: current },
+        ]);
     },
     async remove(origin: string) {
+      await changeVault((entries) =>
+        entries.filter((entry) => entry.origin !== origin),
+      );
       setProfile(await api<Profile>("/backends", "DELETE", token, { origin }));
     },
     async generate(prompt: string, signal: AbortSignal) {

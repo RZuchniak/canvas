@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, scryptSync } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -48,7 +48,8 @@ test("Canvas accounts scope saved backends and debit only successful AI previews
   };
   const credentials = {
     email: "pilot@example.invalid",
-    password: "sample-pilot-password",
+    authKey: "A".repeat(43),
+    protectedKey: `v1.${"a".repeat(16)}.${"b".repeat(64)}`,
   };
   const boardDraft = { requestId: randomUUID(), prompt: "A sprint retro" };
   const db = new DatabaseSync(path);
@@ -155,6 +156,114 @@ test("Canvas accounts scope saved backends and debit only successful AI previews
     const returning = (await request("POST", "sign-in", credentials)).body;
     assert.deepEqual(returning.backends, [backend]);
     assert.equal(returning.credits, 1);
+  } finally {
+    db.close();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("Canvas accounts keep an opaque key vault and upgrade password accounts once", async () => {
+  const directory = await mkdtemp(
+    new URL("../work/vault-test-", import.meta.url),
+  );
+  const path = join(directory, "accounts.sqlite");
+  const server = controlPlane({ path, demo: true });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const request = async (method, endpoint, input, token) => {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/control/v1/${endpoint}`,
+      {
+        method,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(input ? { "Content-Type": "application/json" } : {}),
+        },
+        body: input && JSON.stringify(input),
+      },
+    );
+    return { status: response.status, body: await response.json() };
+  };
+  const protectedKey = `v1.${"a".repeat(16)}.${"b".repeat(64)}`;
+  const sealedData = (fill) => `v1.${"c".repeat(16)}.${fill.repeat(64)}`;
+  const email = "legacy@example.invalid";
+  const authKey = "B".repeat(43);
+  const password = "sample-legacy-password";
+  const db = new DatabaseSync(path);
+  try {
+    // An account as the service wrote it before the vault existed.
+    db.prepare("INSERT INTO account VALUES (?, ?, ?, ?, 3)").run(
+      "legacy",
+      email,
+      "salt",
+      scryptSync(password, "salt", 64).toString("hex"),
+    );
+    const first = await request("POST", "sign-in", { email, authKey });
+    assert.equal(first.status, 409);
+    assert.equal(first.body.upgrade, true);
+    const wrong = await request("POST", "sign-in", {
+      email,
+      authKey,
+      protectedKey,
+      password: "not-the-password",
+    });
+    assert.equal(wrong.status, 401);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM vault").get().n, 0);
+    const upgraded = await request("POST", "sign-in", {
+      email,
+      authKey,
+      protectedKey,
+      password,
+    });
+    assert.equal(upgraded.status, 200);
+    assert.equal(upgraded.body.credits, 3);
+    const returning = await request("POST", "sign-in", { email, authKey });
+    assert.equal(returning.body.protectedKey, protectedKey);
+    // The old password alone no longer signs in.
+    assert.equal(
+      (await request("POST", "sign-in", { email, password })).status,
+      400,
+    );
+    assert.equal(
+      (
+        await request("POST", "sign-in", {
+          email,
+          authKey: "C".repeat(43),
+          protectedKey,
+          password,
+        })
+      ).status,
+      401,
+    );
+
+    const token = returning.body.token;
+    assert.equal((await request("GET", "vault")).status, 401);
+    assert.deepEqual((await request("GET", "vault", undefined, token)).body, {
+      data: null,
+      revision: 0,
+    });
+    const put = (data, revision) =>
+      request("PUT", "vault", { data, revision }, token);
+    assert.equal((await put(sealedData("d"), 0)).body.revision, 1);
+    const stale = await put(sealedData("e"), 0);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.stale, true);
+    assert.equal((await put("plain text", 1)).status, 400);
+    assert.equal(
+      (await request("GET", "vault", undefined, token)).body.data,
+      sealedData("d"),
+    );
+
+    const other = await request("POST", "sign-up", {
+      email: "new@example.invalid",
+      authKey,
+      protectedKey,
+    });
+    assert.equal(
+      (await request("GET", "vault", undefined, other.body.token)).body.data,
+      null,
+    );
   } finally {
     db.close();
     await new Promise((resolve) => server.close(resolve));

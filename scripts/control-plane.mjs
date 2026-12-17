@@ -16,6 +16,13 @@ const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const emailPattern = /^[^\s@]{1,100}@[^\s@]{1,150}\.[^\s@]+$/;
 const randomToken = () => randomBytes(32).toString("base64url");
+// The browser derives the sign-in key and encrypts the vault. The service
+// stores ciphertext it has no key for.
+const authKeyPattern = /^[A-Za-z0-9_-]{43}$/;
+const sealedPattern = /^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22,}$/;
+const sealed = (value, max) =>
+  typeof value === "string" && value.length <= max && sealedPattern.test(value);
+const VAULT_LIMIT = 48_000;
 const ROOT = "/control/v1";
 const MODEL = "@cf/qwen/qwen3.8-27b";
 const DEMO_DRAFT = {
@@ -28,9 +35,10 @@ const DEMO_DRAFT = {
 };
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -51,7 +59,8 @@ function accountStore(path) {
     CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt TEXT NOT NULL, password TEXT NOT NULL, credits INTEGER NOT NULL CHECK(credits >= 0));
     CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES account(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS backend (account_id TEXT NOT NULL REFERENCES account(id), origin TEXT NOT NULL, instance_id TEXT NOT NULL, PRIMARY KEY (account_id, origin));
-    CREATE TABLE IF NOT EXISTS generation (account_id TEXT NOT NULL REFERENCES account(id), request_id TEXT NOT NULL, state TEXT NOT NULL, mode TEXT NOT NULL, created INTEGER NOT NULL, input_tokens INTEGER, output_tokens INTEGER, preview TEXT, PRIMARY KEY (account_id, request_id));`);
+    CREATE TABLE IF NOT EXISTS generation (account_id TEXT NOT NULL REFERENCES account(id), request_id TEXT NOT NULL, state TEXT NOT NULL, mode TEXT NOT NULL, created INTEGER NOT NULL, input_tokens INTEGER, output_tokens INTEGER, preview TEXT, PRIMARY KEY (account_id, request_id));
+    CREATE TABLE IF NOT EXISTS vault (account_id TEXT PRIMARY KEY REFERENCES account(id), protected_key TEXT NOT NULL, data TEXT, revision INTEGER NOT NULL);`);
   return db;
 }
 
@@ -67,7 +76,7 @@ function transaction(db, fn) {
   }
 }
 
-async function body(request) {
+async function body(request, limit = 16384) {
   if (
     !request.headers["content-type"]
       ?.toLowerCase()
@@ -78,7 +87,7 @@ async function body(request) {
   let length = 0;
   for await (const chunk of request) {
     length += chunk.length;
-    if (length > 16384) throw new HttpError(413, "Request is too large.");
+    if (length > limit) throw new HttpError(413, "Request is too large.");
     chunks.push(chunk);
   }
   try {
@@ -254,35 +263,80 @@ export function controlPlane({
     )
       throw new HttpError(403, "Enter the Canvas account setup code.");
     const email = normalizedEmail(input.email);
-    const password = input.password;
-    if (
-      typeof password !== "string" ||
-      password.length < 10 ||
-      password.length > 128
-    )
-      throw new HttpError(400, "Use a password between 10 and 128 characters.");
+    const { authKey, protectedKey, password } = input;
+    if (typeof authKey !== "string" || !authKeyPattern.test(authKey))
+      throw new HttpError(400, "Reload Canvas to update the sign-in form.");
+    const hashed = async (secret, salt) =>
+      (await derive(secret, salt, 64)).toString("hex");
     let id;
     if (signup) {
+      if (!sealed(protectedKey, 200))
+        throw new HttpError(400, "Invalid key vault.");
       id = randomUUID();
       const salt = randomToken();
-      const hash = (await derive(password, salt, 64)).toString("hex");
-      const inserted = db
-        .prepare("INSERT OR IGNORE INTO account VALUES (?, ?, ?, ?, ?)")
-        .run(id, email, salt, hash, demo ? 10 : 0);
-      if (!inserted.changes)
-        throw new HttpError(409, "An account already exists for this email.");
+      const hash = await hashed(authKey, salt);
+      transaction(db, () => {
+        if (
+          !db
+            .prepare("INSERT OR IGNORE INTO account VALUES (?, ?, ?, ?, ?)")
+            .run(id, email, salt, hash, demo ? 10 : 0).changes
+        )
+          throw new HttpError(409, "An account already exists for this email.");
+        db.prepare("INSERT INTO vault VALUES (?, ?, NULL, 0)").run(
+          id,
+          protectedKey,
+        );
+      });
     } else {
-      const saved = db
-        .prepare("SELECT id, salt, password FROM account WHERE email = ?")
-        .get(email);
-      const hash = await derive(
-        password,
+      const find = () =>
+        db
+          .prepare(
+            "SELECT id, salt, password, protected_key FROM account LEFT JOIN vault ON account_id = id WHERE email = ?",
+          )
+          .get(email);
+      const saved = find();
+      // An account without a vault row still has a hash of the password itself.
+      // It is converted on the one sign-in that supplies both.
+      const legacy = !!saved && saved.protected_key === null;
+      if (
+        legacy &&
+        !(
+          typeof password === "string" &&
+          password.length <= 128 &&
+          sealed(protectedKey, 200)
+        )
+      )
+        throw new HttpError(409, "This account needs a one-time upgrade.", {
+          upgrade: true,
+        });
+      const hash = await hashed(
+        legacy ? password : authKey,
         saved?.salt ?? "canvas-unknown-account",
-        64,
       );
-      if (!saved || !timingSafeEqual(hash, Buffer.from(saved.password, "hex")))
+      if (
+        !saved ||
+        !timingSafeEqual(
+          Buffer.from(hash, "hex"),
+          Buffer.from(saved.password, "hex"),
+        )
+      )
         throw new HttpError(401, "Email or password is incorrect.");
       id = saved.id;
+      if (legacy) {
+        const salt = randomToken();
+        const upgraded = await hashed(authKey, salt);
+        transaction(db, () => {
+          // Another sign-in may have upgraded the account while this one hashed.
+          if (find().protected_key !== null) return;
+          db.prepare("INSERT INTO vault VALUES (?, ?, NULL, 0)").run(
+            id,
+            protectedKey,
+          );
+          db.prepare(
+            "UPDATE account SET salt = ?, password = ? WHERE id = ?",
+          ).run(salt, upgraded, id);
+        });
+      }
     }
     const token = randomToken();
     db.prepare("INSERT INTO session VALUES (?, ?, ?)").run(
@@ -290,7 +344,12 @@ export function controlPlane({
       id,
       Date.now() + 7 * 86400000,
     );
-    return { token, ...profile(id) };
+    const { protectedKey: stored } = db
+      .prepare(
+        "SELECT protected_key AS protectedKey FROM vault WHERE account_id = ?",
+      )
+      .get(id);
+    return { token, protectedKey: stored, ...profile(id) };
   }
 
   async function generate(request, id) {
@@ -431,6 +490,28 @@ export function controlPlane({
           db.prepare("DELETE FROM session WHERE id = ?").run(hash);
           return reply(200, {});
         }
+        const vault = () =>
+          db
+            .prepare("SELECT data, revision FROM vault WHERE account_id = ?")
+            .get(id) ?? { data: null, revision: 0 };
+        if (route === `GET ${ROOT}/vault`) return reply(200, vault());
+        if (route === `PUT ${ROOT}/vault`) {
+          const { data, revision } = await body(request, 65536);
+          if (!sealed(data, VAULT_LIMIT) || !Number.isSafeInteger(revision))
+            throw new HttpError(400, "Invalid key vault.");
+          // A stale revision means another browser saved first.
+          if (
+            !db
+              .prepare(
+                "UPDATE vault SET data = ?, revision = revision + 1 WHERE account_id = ? AND revision = ?",
+              )
+              .run(data, id, revision).changes
+          )
+            throw new HttpError(409, "The key vault changed. Try again.", {
+              stale: true,
+            });
+          return reply(200, vault());
+        }
         if (route === `PUT ${ROOT}/backends`) {
           const saved = backendRegistration(await body(request));
           const old = db
@@ -480,6 +561,7 @@ export function controlPlane({
             error: error.status
               ? error.message
               : "Canvas account service is temporarily unavailable.",
+            ...error.details,
           });
       }
     },
