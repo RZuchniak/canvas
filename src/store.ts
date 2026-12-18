@@ -53,6 +53,15 @@ import {
   rebaseQueued,
   type QueuedFieldPatch,
 } from "./scene-fields";
+import {
+  addEdits,
+  outboxKey,
+  planReplay,
+  readOutbox,
+  resolveConflicts,
+  writeOutbox,
+  type Outbox,
+} from "./offline-outbox";
 import { leaseTargets, leaseTokens } from "./edit-leases";
 import { generatedBoardElements, type AiBoardPlan } from "./templates";
 import { rememberConnectedInstance } from "./connected-instances";
@@ -527,6 +536,130 @@ function refresh() {
     });
   }
   reconcileJournal();
+  refreshOffline();
+}
+const serverElements = (boardId: string) =>
+  new Map(
+    rows("boardElements")
+      .filter((r) => r.boardId === boardId)
+      .map((r) => [r.elementId, currentElement(boardId, r.elementId)!]),
+  );
+const boardGeneration = (boardId: string) =>
+  state.boards.find((b) => b.id === boardId)?.generationId || "";
+let offlineSending = false;
+/** The server rejected this exact attempt; wait for the edits or the board to change. */
+let offlineRejected = "";
+/** Publish the selected board's unsent edits and send whatever no longer clashes. */
+function refreshOffline() {
+  const boardId = state.selectedBoardId;
+  let outbox: Outbox | undefined;
+  try {
+    outbox = boardId
+      ? readOutbox(localStorage, outboxKey(boardId, sceneOrigin()))
+      : undefined;
+  } catch (error) {
+    fail(error);
+    return;
+  }
+  if (!boardId || !outbox) {
+    if (state.offline) emit({ offline: null });
+    return;
+  }
+  const online =
+    state.status === "online" && !!connection?.isActive && state.boardLoaded;
+  const replay = online
+    ? planReplay(outbox, serverElements(boardId), boardGeneration(boardId))
+    : undefined;
+  const offline = { boardId, outbox, conflicts: replay?.conflicts || [] };
+  if (JSON.stringify(offline) !== JSON.stringify(state.offline))
+    emit({ offline });
+  if (replay && (replay.send.length || replay.done.length))
+    queueMicrotask(() => void sendOffline(boardId).catch(fail));
+}
+async function sendOffline(boardId: string) {
+  const role = state.boards.find((b) => b.id === boardId)?.role;
+  if (
+    offlineSending ||
+    state.selectedBoardId !== boardId ||
+    state.status !== "online" ||
+    !state.boardLoaded ||
+    !receiptReady ||
+    serverTime(state.serverClock) === null ||
+    pipelines.has(boardId) ||
+    journalCache.some(
+      (entry) => !entry.command || entry.command.boardId === boardId,
+    ) ||
+    (role !== "owner" && role !== "editor")
+  )
+    return;
+  const scope = pinSession();
+  const key = outboxKey(boardId, scope.origin),
+    generationId = boardGeneration(boardId);
+  let outbox = readOutbox(localStorage, key);
+  if (!outbox) return;
+  const replay = planReplay(outbox, serverElements(boardId), generationId);
+  if (replay.done.length) {
+    for (const id of replay.done) delete outbox.entries[id];
+    writeOutbox(localStorage, key, outbox);
+  }
+  const attempt = JSON.stringify([
+    boardId,
+    state.boards.find((b) => b.id === boardId)?.revision,
+    replay.send,
+  ]);
+  if (!replay.send.length || attempt === offlineRejected) {
+    if (replay.done.length) refresh();
+    return;
+  }
+  offlineSending = true;
+  try {
+    await invoke(
+      generationId ? "applySceneGeneration" : "applySceneFields",
+      {
+        boardId,
+        ...(generationId ? { generationId } : {}),
+        sessionId: crypto.randomUUID(),
+        ...op(),
+        patches: replay.send.map(([id, p]) => ({
+          id,
+          json: JSON.stringify(p.element),
+          expectedRevision: BigInt(p.revision),
+          geometry: BigInt(p.fields.geometry),
+          style: BigInt(p.fields.style),
+          text: BigInt(p.fields.text),
+          structure: BigInt(p.fields.structure),
+          groups: p.groups,
+          deleted: !!p.element.isDeleted,
+        })),
+      },
+      false,
+      { boardId },
+    );
+    scope.check();
+    // A gesture that finished while we were sending stays queued on the new revisions.
+    outbox = readOutbox(localStorage, key);
+    if (outbox) {
+      for (const [id, sent] of replay.send) {
+        const queued = outbox.entries[id],
+          committed = currentElement(boardId, id);
+        if (!queued) continue;
+        const next = committed && rebaseQueued(queued, sent, committed);
+        if (next?.groups) outbox.entries[id] = next;
+        else delete outbox.entries[id];
+      }
+      writeOutbox(localStorage, key, outbox);
+    }
+    offlineRejected = "";
+  } catch (error) {
+    // invoke already reported it, and the edits stay in the outbox. A clash
+    // the board had not caught up with yet is explained by the board instead.
+    if (error instanceof Error && error.message.startsWith("Conflict:"))
+      emit({ error: "" });
+    offlineRejected = attempt;
+  } finally {
+    offlineSending = false;
+  }
+  if (scope.current()) refresh();
 }
 function scheduleRefresh() {
   if (refreshQueued) return;
@@ -882,6 +1015,7 @@ function clearContent() {
     canRedo: false,
     selectedBoardId: null,
     boardLoaded: false,
+    offline: null,
     pendingCount: 0,
     pendingCommands: [],
     resolvedCommand: null,
@@ -1113,6 +1247,7 @@ function selectBoard(boardId: string | null) {
   emit({
     selectedBoardId: boardId,
     boardLoaded: false,
+    offline: null,
     editLeases: [],
     elements: [],
     comments: [],
@@ -1226,7 +1361,37 @@ async function saveScene(
     origin.endpoint === state.endpoint &&
     origin.database === state.database &&
     origin.identity === state.identity;
-  if (!sameOrigin() || state.status !== "online" || !client?.isActive) {
+  // Disconnected, or still catching up from a disconnect: queue instead of sending.
+  const key = outboxKey(boardId, origin);
+  const online = state.status === "online" && !!client?.isActive;
+  if (
+    sameOrigin() &&
+    !pipelines.has(boardId) &&
+    (!online || localStorage.getItem(key))
+  ) {
+    try {
+      const outbox = readOutbox(localStorage, key) || {
+        version: 1 as const,
+        generationId: expectedGeneration,
+        entries: {},
+      };
+      writeOutbox(
+        localStorage,
+        key,
+        addEdits(
+          outbox,
+          scene,
+          (baseline || state.elements).filter((r) => r.boardId === boardId),
+        ),
+      );
+    } catch (error) {
+      preserveScene(boardId, scene, origin);
+      throw fail(error);
+    }
+    refresh();
+    return;
+  }
+  if (!sameOrigin() || !online) {
     const stored = preserveScene(boardId, scene, origin);
     throw new Error(
       stored
@@ -2348,6 +2513,24 @@ export const actions: CanvasActions = {
     void invoke("toggleFavorite", { boardId }).catch(() => {});
   },
   saveScene,
+  resolveOffline(boardId, choice) {
+    const key = outboxKey(boardId, sceneOrigin());
+    const outbox = readOutbox(localStorage, key);
+    if (!outbox) return;
+    writeOutbox(
+      localStorage,
+      key,
+      resolveConflicts(
+        outbox,
+        serverElements(boardId),
+        boardGeneration(boardId),
+        choice,
+      ),
+    );
+    offlineRejected = "";
+    emit({ error: "" });
+    refresh();
+  },
   acquireFieldLeases: (boardId, sessionId, targets, origin) => {
     if (!sameOrigin(origin, sceneOrigin()))
       throw new Error("Editing identity changed.");

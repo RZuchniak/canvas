@@ -2219,6 +2219,12 @@ select {
 .canvas-area .excalidraw .undo-redo-buttons {
   display: none;
 }
+.recovery-banner.offline-banner {
+  width: max-content;
+  max-width: calc(100% - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
 .recovery-banner {
   position: absolute;
   bottom: 65px;

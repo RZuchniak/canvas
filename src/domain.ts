@@ -202,6 +202,12 @@ export interface CanvasState {
   displayName: string;
   selectedBoardId: string | null;
   boardLoaded: boolean;
+  /** Edits to the selected board that the server has not taken yet. */
+  offline?: {
+    boardId: string;
+    outbox: import("./offline-outbox").Outbox;
+    conflicts: string[];
+  } | null;
   pendingCount: number;
   pendingCommands: PendingCommand[];
   resolvedCommand: {
@@ -296,6 +302,7 @@ export interface CanvasActions {
   signIn(): Promise<void>;
   signOut(): void;
   selectBoard(id: string | null): void;
+  resolveOffline?(boardId: string, choice: "mine" | "theirs"): void;
   createBoard(title: string, elements?: SceneElement[]): Promise<string>;
   authorizeBoardDraft(workspaceId: string): Promise<void>;
   createBoardFromDraft(

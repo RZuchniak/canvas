@@ -95,6 +95,7 @@ import {
   changedGroups,
   textEditBaseline,
 } from "../scene-fields";
+import { overlayOutbox } from "../offline-outbox";
 import { clearTextDraft, readTextDraft, saveTextDraft } from "../text-drafts";
 import { sceneFingerprint } from "../scene";
 import {
@@ -181,33 +182,35 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     () => new Map(state.elements.map((record) => [record.id, record])),
     [state.elements],
   );
-  const remote = useMemo(
-    () =>
-      state.elements
-        .filter((e) => e.boardId === board.id)
-        .map((e) => {
-          try {
-            return { ...JSON.parse(e.json), id: e.id, isDeleted: e.deleted };
-          } catch {
-            return null;
-          }
-        })
-        .filter(Boolean)
-        .sort((a, b) =>
-          String(a.index || a.id) < String(b.index || b.id)
-            ? -1
-            : String(a.index || a.id) > String(b.index || b.id)
-              ? 1
-              : String(a.id).localeCompare(String(b.id)),
-        ) as SceneElement[],
-    [state.elements, board.id],
-  );
+  const offline = state.offline?.boardId === board.id ? state.offline : null;
+  const remote = useMemo(() => {
+    const server = state.elements
+      .filter((e) => e.boardId === board.id)
+      .map((e) => {
+        try {
+          return { ...JSON.parse(e.json), id: e.id, isDeleted: e.deleted };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean) as SceneElement[];
+    // Unsent edits stay on screen, including after a reload.
+    return (offline ? overlayOutbox(server, offline.outbox) : server).sort(
+      (a, b) =>
+        String(a.index || a.id) < String(b.index || b.id)
+          ? -1
+          : String(a.index || a.id) > String(b.index || b.id)
+            ? 1
+            : String(a.id).localeCompare(String(b.id)),
+    );
+  }, [state.elements, board.id, offline?.outbox]);
   const origin = useRef({
     endpoint: state.endpoint,
     database: state.database,
     identity: state.identity,
   });
   const recoveryStorageKey = recoveryKey(board.id, origin.current);
+  const online = state.status === "online";
   const baseline = useRef(state.elements);
   const editBaseline = useRef(state.elements);
   const initialElements = useRef(remote);
@@ -232,6 +235,8 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     state.boardLoaded &&
     !importing &&
     !unresolvedRecovery &&
+    // Reconnected with unsent edits: hold still until they are sent or settled.
+    !(online && offline) &&
     (board.role === "owner" || board.role === "editor");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -352,6 +357,9 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   const current = useRef<readonly SceneElement[]>(remote);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const onlineRef = useRef(online);
+  // Leases are only taken for edits that go straight to the server.
+  onlineRef.current = online && !offline;
   const managerRef = useRef<EditLeaseManager | null>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const getLeaseManager = () => {
@@ -420,17 +428,18 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
         : [];
     });
     setSavingScenes((count) => count + 1);
-    try {
-      await manager.withCommit(ids, () =>
-        actionsRef.current.saveScene(
-          board.id,
-          elements,
-          records,
-          origin.current,
-          manager.sessionId,
-          board.generationId,
-        ),
+    const save = () =>
+      actionsRef.current.saveScene(
+        board.id,
+        elements,
+        records,
+        origin.current,
+        manager.sessionId,
+        board.generationId,
       );
+    try {
+      // Leases need the server; offline edits are checked against revisions instead.
+      await (onlineRef.current ? manager.withCommit(ids, save) : save());
     } catch (failure) {
       const stored = preserveScene(board.id, elements, origin.current);
       throw new Error(
@@ -507,7 +516,8 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   useEffect(() => {
     const manager = getLeaseManager();
     const renewal = setInterval(() => {
-      void manager.renew().catch((failure) => setError(String(failure)));
+      if (onlineRef.current)
+        void manager.renew().catch((failure) => setError(String(failure)));
     }, 5000);
     return () => {
       clearInterval(renewal);
@@ -532,6 +542,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (dirty.current || unsaved || state.pendingCount || !editable) return;
+      if (!onlineRef.current) return;
       run(() =>
         key === "y" || e.shiftKey
           ? actions.redo(board.id)
@@ -542,7 +553,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     return () => window.removeEventListener("keydown", h, true);
   }, [actions, board.id, run, unsaved, state.pendingCount, editable]);
   useEffect(() => {
-    if (!api) return;
+    if (!api || !online) return;
     let cancelled = false;
     void loadBoardAssets(board.id)
       .then((assets) => {
@@ -561,7 +572,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [api, board.id, remote]);
+  }, [api, board.id, remote, online]);
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
       if (dirty.current || unsaved || state.pendingCount) {
@@ -782,7 +793,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
     const ids = Object.keys(appState.selectedElementIds);
     setSelected((old) => (old.join() === ids.join() ? old : ids));
     if (!ready.current) return;
-    if (editable)
+    if (editable && online)
       void getLeaseManager()
         .setActive(activeIds(appState))
         .catch((failure) => setError(String(failure)));
@@ -811,9 +822,10 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
               : changedGroups(editorBaseline(record).element, element)),
         );
     }
-    void getLeaseManager()
-      .setActive(activeIds(appState))
-      .catch((failure) => setError(String(failure)));
+    if (online)
+      void getLeaseManager()
+        .setActive(activeIds(appState))
+        .catch((failure) => setError(String(failure)));
     dirty.current = true;
     setUnsaved(true);
     if (timer.current) clearTimeout(timer.current);
@@ -979,11 +991,13 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
       ? "busy"
       : state.status !== "online"
         ? "offline"
-        : state.pendingCount || dirty.current
-          ? "saving"
-          : unsaved
-            ? "unsaved"
-            : "saved";
+        : offline
+          ? "unsaved"
+          : state.pendingCount || dirty.current
+            ? "saving"
+            : unsaved
+              ? "unsaved"
+              : "saved";
   const saveLabel = importing
     ? "Importing…"
     : !state.boardLoaded
@@ -992,23 +1006,27 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
         ? state.status === "connecting"
           ? "Reconnecting…"
           : "Offline"
-        : saveKind === "saving"
-          ? "Saving…"
-          : saveKind === "unsaved"
-            ? "Unsaved changes"
-            : "Saved";
+        : offline
+          ? "Not sent yet"
+          : saveKind === "saving"
+            ? "Saving…"
+            : saveKind === "unsaved"
+              ? "Unsaved changes"
+              : "Saved";
   const saveDetail =
     saveKind === "offline"
       ? "Changes are kept on this device and sent when you reconnect"
-      : saveKind === "saving"
-        ? state.pendingCount
-          ? `Sending ${state.pendingCount} change${state.pendingCount === 1 ? "" : "s"} to the server`
-          : "Sending your latest edits"
-        : saveKind === "unsaved"
-          ? "Your edits will save in a moment"
-          : saveKind === "saved"
-            ? "Everything is synced to the server"
-            : "";
+      : offline
+        ? "Edits made while offline are waiting on this device"
+        : saveKind === "saving"
+          ? state.pendingCount
+            ? `Sending ${state.pendingCount} change${state.pendingCount === 1 ? "" : "s"} to the server`
+            : "Sending your latest edits"
+          : saveKind === "unsaved"
+            ? "Your edits will save in a moment"
+            : saveKind === "saved"
+              ? "Everything is synced to the server"
+              : "";
   useEffect(() => {
     if (!more) return;
     const close = (e: Event) => {
@@ -1459,6 +1477,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
                 aria-label="Undo your last change"
                 disabled={
                   !editable ||
+                  !online ||
                   !state.canUndo ||
                   dirty.current ||
                   unsaved ||
@@ -1473,6 +1492,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
                 aria-label="Redo your last change"
                 disabled={
                   !editable ||
+                  !online ||
                   !state.canRedo ||
                   dirty.current ||
                   unsaved ||
@@ -1769,6 +1789,49 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
         </aside>
       </div>
       <CommandRecovery state={state} actions={actions} boardId={board.id} />
+      {online && !!offline?.conflicts.length && (
+        <div className="recovery-banner offline-banner" role="alert">
+          {offline.conflicts.length === 1
+            ? "1 object you edited offline was"
+            : `${offline.conflicts.length} objects you edited offline were`}{" "}
+          also changed on the server. Editing resumes once you choose.
+          <button
+            className="button"
+            onClick={() =>
+              download(
+                new Blob(
+                  [
+                    JSON.stringify({
+                      type: "excalidraw",
+                      version: 2,
+                      elements: offline.conflicts.map(
+                        (id) => offline.outbox.entries[id]?.element,
+                      ),
+                      files: api?.getFiles() || {},
+                    }),
+                  ],
+                  { type: "application/json" },
+                ),
+                `${board.title}-offline-edits.json`,
+              )
+            }
+          >
+            Download mine
+          </button>
+          <button
+            className="button"
+            onClick={() => actions.resolveOffline?.(board.id, "mine")}
+          >
+            Keep mine
+          </button>
+          <button
+            className="button"
+            onClick={() => actions.resolveOffline?.(board.id, "theirs")}
+          >
+            Keep server version
+          </button>
+        </div>
+      )}
       {((unsaved && !dirty.current && !state.pendingCount && !savingScenes) ||
         (!state.pendingCount && !savingScenes && savedScene())) && (
         <div className="recovery-banner" role="status">
