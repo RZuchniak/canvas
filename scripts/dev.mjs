@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { generateKeyPairSync } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   root,
   work,
@@ -20,6 +20,8 @@ if (process.argv.includes("--help")) {
   process.exit();
 }
 const env = environment();
+// Tests point this at an empty directory so development data is left alone.
+const state = resolve(process.env.CANVAS_STATE_DIR || work);
 const databaseUrl =
   process.env.CANVAS_LOCAL_DATABASE_URL || "http://127.0.0.1:3000";
 const databaseAddress = new URL(databaseUrl);
@@ -34,13 +36,13 @@ try {
 } catch (error) {
   if (error.message.includes("already in use")) throw error;
 }
-const keys = join(work, "stdb-keys");
+const keys = join(state, "stdb-keys");
 await mkdir(keys, { recursive: true });
-await mkdir(join(work, "stdb-data"), { recursive: true });
+await mkdir(join(state, "stdb-data"), { recursive: true });
 const privateKey = join(keys, "private.pem"),
   publicKey = join(keys, "public.pem");
 if (!existsSync(privateKey)) {
-  if (existsSync(join(work, "stdb-data", "metadata.toml")))
+  if (existsSync(join(state, "stdb-data", "metadata.toml")))
     throw new Error(
       "Existing database without signing key. Recover keys from backup; refusing to replace identities.",
     );
@@ -102,7 +104,7 @@ try {
     "--listen-addr",
     `${databaseAddress.hostname}:${databaseAddress.port || "3000"}`,
     "--data-dir",
-    join(work, "stdb-data"),
+    join(state, "stdb-data"),
     "--jwt-priv-key-path",
     privateKey,
     "--jwt-pub-key-path",
@@ -119,9 +121,9 @@ try {
       CANVAS_SPACETIME_INTERNAL_URI: databaseUrl,
       CANVAS_SPACETIME_URI: databaseUrl,
       CANVAS_STATIC_DIR: join(root, "dist"),
-      CANVAS_ASSET_DIR: join(work, "assets"),
-      CANVAS_SECURITY_REPORTS_DIR: join(work, "security-reports"),
-      CANVAS_ARCHIVE_DIR: join(work, "archives"),
+      CANVAS_ASSET_DIR: join(state, "assets"),
+      CANVAS_SECURITY_REPORTS_DIR: join(state, "security-reports"),
+      CANVAS_ARCHIVE_DIR: join(state, "archives"),
     },
   );
   await ready("http://127.0.0.1:3001/api/health", companion);
@@ -130,11 +132,20 @@ try {
     ["--archive-worker"],
     {
       CANVAS_SPACETIME_INTERNAL_URI: databaseUrl,
-      CANVAS_ARCHIVE_DIR: join(work, "archives"),
-      CANVAS_ARCHIVE_TOKEN_FILE: join(work, "cli", "archive-worker.json"),
-      CANVAS_ASSET_DIR: join(work, "assets"),
+      CANVAS_ARCHIVE_DIR: join(state, "archives"),
+      CANVAS_ARCHIVE_TOKEN_FILE: join(state, "cli", "archive-worker.json"),
+      CANVAS_ASSET_DIR: join(state, "assets"),
     },
   );
+  const accounts = service(
+    process.execPath,
+    ["scripts/control-plane.mjs", "serve"],
+    {
+      CANVAS_CONTROL_DB: join(state, "accounts", "accounts.sqlite"),
+      CANVAS_CONTROL_DEMO: "1",
+    },
+  );
+  await ready("http://127.0.0.1:8096/control/v1/info", accounts);
   const vite = service(process.execPath, [
     join(root, "node_modules", "vite", "bin", "vite.js"),
     "--host",

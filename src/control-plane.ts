@@ -8,8 +8,11 @@ import {
 } from "./instance-keys";
 import {
   accountEmail,
+  createRecoveryKey,
   createVaultKey,
   deriveAccountKeys,
+  deriveRecoveryKeys,
+  rewrapVaultKey,
   openVault,
   openVaultKey,
   sealVault,
@@ -17,7 +20,13 @@ import {
 } from "./vault";
 
 export type SavedBackend = { origin: string; instanceId: string };
-type Profile = { email: string; credits: number; backends: SavedBackend[] };
+type Profile = {
+  email: string;
+  credits: number;
+  recovery: boolean;
+  backends: SavedBackend[];
+};
+type Session = Profile & { token: string; protectedKey: string };
 type Capability = {
   protocol: number;
   ai: boolean;
@@ -103,6 +112,31 @@ export function useCanvasAccount() {
     }
   }
 
+  async function open(session: Session, wrapKey: CryptoKey) {
+    const { token: credential, protectedKey, ...account } = session;
+    const key = await openVaultKey(wrapKey, protectedKey, account.email);
+    const { entries } = await readVault(credential, key, account.email);
+    restoreMissingKeys(entries);
+    vaultKey.current = key;
+    setKeys(entries);
+    sessionStorage.setItem(sessionKey, credential);
+    setToken(credential);
+    setProfile(account);
+  }
+  /** Proves the password and returns what is needed to re-lock the vault key. */
+  async function confirm(password: string) {
+    if (!profile) throw new Error("Sign in to your Canvas account.");
+    const { authKey, wrapKey } = await deriveAccountKeys(
+      profile.email,
+      password,
+    );
+    const { protectedKey } = await api<Session>("/sign-in", "POST", "", {
+      email: profile.email,
+      authKey,
+    });
+    return { email: profile.email, authKey, wrapKey, protectedKey };
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     void api<Capability>("/info", "GET", "", undefined, controller.signal)
@@ -133,7 +167,6 @@ export function useCanvasAccount() {
     ) {
       const address = accountEmail(email);
       const { authKey, wrapKey } = await deriveAccountKeys(address, password);
-      type Session = Profile & { token: string; protectedKey: string };
       const enter = (body: object) =>
         api<Session>(signup ? "/sign-up" : "/sign-in", "POST", "", body);
       const base = { email: address, authKey };
@@ -153,15 +186,67 @@ export function useCanvasAccount() {
           // Accounts made before the key vault send the password one last time.
           return enter({ ...base, password, protectedKey: await fresh() });
         });
-      const { token: credential, protectedKey, ...account } = session;
-      const key = await openVaultKey(wrapKey, protectedKey, address);
-      const { entries } = await readVault(credential, key, address);
-      restoreMissingKeys(entries);
-      vaultKey.current = key;
-      setKeys(entries);
-      sessionStorage.setItem(sessionKey, credential);
-      setToken(credential);
-      setProfile(account);
+      await open(session, wrapKey);
+    },
+    async changePassword(current: string, next: string) {
+      const old = await confirm(current);
+      const fresh = await deriveAccountKeys(old.email, next);
+      const session = await api<Session>("/password", "PUT", token, {
+        authKey: old.authKey,
+        newAuthKey: fresh.authKey,
+        protectedKey: await rewrapVaultKey(
+          old.wrapKey,
+          old.protectedKey,
+          fresh.wrapKey,
+          old.email,
+        ),
+      });
+      await open(session, fresh.wrapKey);
+    },
+    /** Returns the new recovery key. It is not stored anywhere in the browser. */
+    async makeRecoveryKey(password: string) {
+      const old = await confirm(password);
+      const recoveryKey = createRecoveryKey();
+      const recovery = await deriveRecoveryKeys(recoveryKey);
+      setProfile(
+        await api<Profile>("/recovery", "PUT", token, {
+          authKey: old.authKey,
+          recoveryAuthKey: recovery.recoveryAuthKey,
+          protectedKey: await rewrapVaultKey(
+            old.wrapKey,
+            old.protectedKey,
+            recovery.wrapKey,
+            old.email,
+          ),
+        }),
+      );
+      return recoveryKey;
+    },
+    async recover(email: string, recoveryKey: string, password: string) {
+      const address = accountEmail(email);
+      const recovery = await deriveRecoveryKeys(recoveryKey);
+      const proof = {
+        email: address,
+        recoveryAuthKey: recovery.recoveryAuthKey,
+      };
+      const { protectedKey } = await api<{ protectedKey: string }>(
+        "/recovery-key",
+        "POST",
+        "",
+        proof,
+      );
+      const fresh = await deriveAccountKeys(address, password);
+      const session = await api<Session>("/recover", "POST", "", {
+        ...proof,
+        authKey: fresh.authKey,
+        protectedKey: await rewrapVaultKey(
+          recovery.wrapKey,
+          protectedKey,
+          fresh.wrapKey,
+          address,
+        ),
+      });
+      await open(session, fresh.wrapKey);
     },
     /** Returns the browser storage names whose restored keys were removed. */
     async signOut() {

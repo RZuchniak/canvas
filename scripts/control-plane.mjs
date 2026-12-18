@@ -60,7 +60,8 @@ function accountStore(path) {
     CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES account(id), expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS backend (account_id TEXT NOT NULL REFERENCES account(id), origin TEXT NOT NULL, instance_id TEXT NOT NULL, PRIMARY KEY (account_id, origin));
     CREATE TABLE IF NOT EXISTS generation (account_id TEXT NOT NULL REFERENCES account(id), request_id TEXT NOT NULL, state TEXT NOT NULL, mode TEXT NOT NULL, created INTEGER NOT NULL, input_tokens INTEGER, output_tokens INTEGER, preview TEXT, PRIMARY KEY (account_id, request_id));
-    CREATE TABLE IF NOT EXISTS vault (account_id TEXT PRIMARY KEY REFERENCES account(id), protected_key TEXT NOT NULL, data TEXT, revision INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS vault (account_id TEXT PRIMARY KEY REFERENCES account(id), protected_key TEXT NOT NULL, data TEXT, revision INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS recovery (account_id TEXT PRIMARY KEY REFERENCES account(id), salt TEXT NOT NULL, verifier TEXT NOT NULL, protected_key TEXT NOT NULL);`);
   return db;
 }
 
@@ -234,6 +235,9 @@ export function controlPlane({
   const cleanup = setInterval(clearExpired, 60000).unref();
   const profile = (id) => ({
     ...db.prepare("SELECT email, credits FROM account WHERE id = ?").get(id),
+    recovery: !!db
+      .prepare("SELECT 1 FROM recovery WHERE account_id = ?")
+      .get(id),
     backends: db
       .prepare(
         "SELECT origin, instance_id AS instanceId FROM backend WHERE account_id = ? ORDER BY origin",
@@ -244,13 +248,85 @@ export function controlPlane({
     authAttempts = 0,
     authWindow = 0;
 
-  async function login(request, signup) {
+  // One shared budget for every request that guesses at a secret.
+  const throttle = () => {
     if (Date.now() >= authWindow) {
       authWindow = Date.now() + 60000;
       authAttempts = 0;
     }
     if (++authAttempts > 30)
       throw new HttpError(429, "Too many account requests. Try again shortly.");
+  };
+  const hashed = async (secret, salt) =>
+    (await derive(secret, salt, 64)).toString("hex");
+  const matches = (hash, expected) =>
+    timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(expected, "hex"));
+  const secretKey = (value) => {
+    if (typeof value !== "string" || !authKeyPattern.test(value))
+      throw new HttpError(400, "Reload Canvas to update this form.");
+    return value;
+  };
+  const wrappedKey = (value) => {
+    if (!sealed(value, 200)) throw new HttpError(400, "Invalid key vault.");
+    return value;
+  };
+  function startSession(id) {
+    const token = randomToken();
+    db.prepare("INSERT INTO session VALUES (?, ?, ?)").run(
+      digest(token),
+      id,
+      Date.now() + 7 * 86400000,
+    );
+    const { protectedKey } = db
+      .prepare(
+        "SELECT protected_key AS protectedKey FROM vault WHERE account_id = ?",
+      )
+      .get(id);
+    return { token, protectedKey, ...profile(id) };
+  }
+  /** Replaces the password and signs every other session out. */
+  async function setPassword(id, authKey, protectedKey) {
+    const salt = randomToken();
+    const hash = await hashed(authKey, salt);
+    transaction(db, () => {
+      db.prepare("UPDATE account SET salt = ?, password = ? WHERE id = ?").run(
+        salt,
+        hash,
+        id,
+      );
+      db.prepare("UPDATE vault SET protected_key = ? WHERE account_id = ?").run(
+        protectedKey,
+        id,
+      );
+      db.prepare("DELETE FROM session WHERE account_id = ?").run(id);
+    });
+  }
+  /** A signed-in session alone may not change how the account is opened. */
+  async function confirmPassword(id, authKey) {
+    throttle();
+    const saved = db
+      .prepare("SELECT salt, password FROM account WHERE id = ?")
+      .get(id);
+    if (!matches(await hashed(secretKey(authKey), saved.salt), saved.password))
+      throw new HttpError(403, "That password is incorrect.");
+  }
+  async function recovering(input) {
+    throttle();
+    const email = normalizedEmail(input.email);
+    const key = secretKey(input.recoveryAuthKey);
+    const saved = db
+      .prepare(
+        "SELECT id, recovery.salt, verifier, protected_key AS protectedKey FROM account JOIN recovery ON account_id = id WHERE email = ?",
+      )
+      .get(email);
+    const hash = await hashed(key, saved?.salt ?? "canvas-unknown-account");
+    if (!saved || !matches(hash, saved.verifier))
+      throw new HttpError(401, "Email or recovery key is incorrect.");
+    return saved;
+  }
+
+  async function login(request, signup) {
+    throttle();
     const input = await body(request);
     if (
       signup &&
@@ -266,8 +342,6 @@ export function controlPlane({
     const { authKey, protectedKey, password } = input;
     if (typeof authKey !== "string" || !authKeyPattern.test(authKey))
       throw new HttpError(400, "Reload Canvas to update the sign-in form.");
-    const hashed = async (secret, salt) =>
-      (await derive(secret, salt, 64)).toString("hex");
     let id;
     if (signup) {
       if (!sealed(protectedKey, 200))
@@ -338,18 +412,7 @@ export function controlPlane({
         });
       }
     }
-    const token = randomToken();
-    db.prepare("INSERT INTO session VALUES (?, ?, ?)").run(
-      digest(token),
-      id,
-      Date.now() + 7 * 86400000,
-    );
-    const { protectedKey: stored } = db
-      .prepare(
-        "SELECT protected_key AS protectedKey FROM vault WHERE account_id = ?",
-      )
-      .get(id);
-    return { token, protectedKey: stored, ...profile(id) };
+    return startSession(id);
   }
 
   async function generate(request, id) {
@@ -471,6 +534,19 @@ export function controlPlane({
           route === `POST ${ROOT}/sign-in`
         )
           return reply(200, await login(request, route.endsWith("sign-up")));
+        // Recovery is for someone who cannot sign in.
+        if (route === `POST ${ROOT}/recovery-key`)
+          return reply(200, {
+            protectedKey: (await recovering(await body(request))).protectedKey,
+          });
+        if (route === `POST ${ROOT}/recover`) {
+          const input = await body(request);
+          const authKey = secretKey(input.authKey);
+          const protectedKey = wrappedKey(input.protectedKey);
+          const { id } = await recovering(input);
+          await setPassword(id, authKey, protectedKey);
+          return reply(200, startSession(id));
+        }
         const credential = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(
           request.headers.authorization ?? "",
         )?.[1];
@@ -489,6 +565,28 @@ export function controlPlane({
         if (route === `DELETE ${ROOT}/session`) {
           db.prepare("DELETE FROM session WHERE id = ?").run(hash);
           return reply(200, {});
+        }
+        if (route === `PUT ${ROOT}/password`) {
+          const input = await body(request);
+          const authKey = secretKey(input.newAuthKey);
+          const protectedKey = wrappedKey(input.protectedKey);
+          await confirmPassword(id, input.authKey);
+          await setPassword(id, authKey, protectedKey);
+          return reply(200, startSession(id));
+        }
+        if (route === `PUT ${ROOT}/recovery`) {
+          const input = await body(request);
+          const key = secretKey(input.recoveryAuthKey);
+          const protectedKey = wrappedKey(input.protectedKey);
+          await confirmPassword(id, input.authKey);
+          const salt = randomToken();
+          db.prepare("INSERT OR REPLACE INTO recovery VALUES (?, ?, ?, ?)").run(
+            id,
+            salt,
+            await hashed(key, salt),
+            protectedKey,
+          );
+          return reply(200, profile(id));
         }
         const vault = () =>
           db

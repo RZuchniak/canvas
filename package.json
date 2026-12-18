@@ -20,7 +20,7 @@
     "pilot": "node scripts/instance-lab.mjs --explore",
     "pilot:backend": "node scripts/instance-lab.mjs --explore-backend",
     "publish:local": "node scripts/spacetime.mjs publish",
-    "test:browser": "playwright test",
+    "test:browser": "node scripts/browser-test.mjs",
     "test:recovery": "node scripts/native-recovery.mjs"
   },
   "dependencies": {

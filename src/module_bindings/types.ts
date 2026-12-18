@@ -36,6 +36,12 @@ export const Activity = __t.object("Activity", {
 });
 export type Activity = __Infer<typeof Activity>;
 
+export const AdminClaim = __t.object("AdminClaim", {
+  tokenHash: __t.string(),
+  expiresAt: __t.i64(),
+});
+export type AdminClaim = __Infer<typeof AdminClaim>;
+
 export const Admission = __t.object("Admission", {
   id: __t.u8(),
   inviteOnly: __t.bool(),

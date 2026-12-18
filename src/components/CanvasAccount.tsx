@@ -8,6 +8,7 @@ import {
   tokenKey,
   replaceWithVaultKey,
 } from "../instance-keys";
+import { AccountRecovery, AccountSecurity } from "./AccountSecurity";
 
 export function CanvasAccount({
   account,
@@ -27,6 +28,7 @@ export function CanvasAccount({
   onKeysRemoved: (storageNames: string[]) => void;
 }) {
   const [signup, setSignup] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signupCode, setSignupCode] = useState("");
@@ -204,6 +206,7 @@ export function CanvasAccount({
               {error}
             </p>
           )}
+          <AccountSecurity account={account} />
           <div className="modal-footer">
             <button
               className="button"
@@ -216,6 +219,8 @@ export function CanvasAccount({
             </button>
           </div>
         </>
+      ) : forgot ? (
+        <AccountRecovery account={account} onBack={() => setForgot(false)} />
       ) : (
         <>
           <p className="onboarding-description">
@@ -296,8 +301,9 @@ export function CanvasAccount({
                   id={`${credentialsId}-password-hint`}
                   className="field-hint"
                 >
-                  Use at least 10 characters. Canvas cannot reset it, and your
-                  saved keys cannot be recovered without it.
+                  Use at least 10 characters. Canvas cannot reset it. Create a
+                  recovery key after signing up, or a forgotten password loses
+                  your saved keys.
                 </span>
               )}
             </div>
@@ -338,6 +344,19 @@ export function CanvasAccount({
               <ArrowRight size={16} />
             </button>
           </form>
+          {!signup && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                setForgot(true);
+              }}
+            >
+              Forgot your password?
+            </button>
+          )}
         </>
       )}
     </>

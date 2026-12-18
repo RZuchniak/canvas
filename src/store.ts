@@ -948,9 +948,11 @@ async function joinInstance(invite: InstanceInvite) {
   await invoke(
     invite.kind === "organization"
       ? "redeemOrganizationInvite"
-      : invite.kind === "board"
-        ? "redeemInvite"
-        : "redeemWorkspaceInvite",
+      : invite.kind === "admin"
+        ? "claimAdmin"
+        : invite.kind === "board"
+          ? "redeemInvite"
+          : "redeemWorkspaceInvite",
     { token: invite.token },
   );
   scope.check();

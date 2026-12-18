@@ -10,7 +10,7 @@ export interface InstanceInvite {
   origin: string;
   instanceId: string;
   token: string;
-  kind: "board" | "workspace" | "organization";
+  kind: "board" | "workspace" | "organization" | "admin";
   boardId?: string;
 }
 
@@ -173,7 +173,10 @@ export function parseInstanceInvite(hash: string): InstanceInvite | null {
   const token = params.get("token") || "";
   const boardId = params.get("board") || undefined;
   if (
-    (kind !== "board" && kind !== "workspace" && kind !== "organization") ||
+    (kind !== "board" &&
+      kind !== "workspace" &&
+      kind !== "organization" &&
+      kind !== "admin") ||
     !identityPattern.test(instanceId) ||
     !identityPattern.test(token) ||
     (kind === "board" ? !boardId || !boardPattern.test(boardId) : !!boardId)

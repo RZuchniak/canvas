@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 
 const realStore = fileURLToPath(new URL("./src/store.ts", import.meta.url));
-const mockStore = fileURLToPath(new URL("./src/mock/store.ts", import.meta.url));
+const mockStore = fileURLToPath(
+  new URL("./src/mock/store.ts", import.meta.url),
+);
 
 // `vite build --mode mock` swaps the SpacetimeDB/companion client for an
 // in-browser mock so the UI can be served as static files with no backend.
@@ -46,6 +48,9 @@ export default defineConfig(({ mode }) => ({
     proxy: {
       "/api": { target: "http://127.0.0.1:3001", changeOrigin: true },
       "/security": { target: "http://127.0.0.1:3001", changeOrigin: false },
+      // Like the production gateway: database traffic shares the app origin.
+      "/v1": { target: "http://127.0.0.1:3000", ws: true, changeOrigin: true },
+      "/control/v1": { target: "http://127.0.0.1:8096", changeOrigin: false },
     },
   },
   build:

@@ -54,12 +54,14 @@ import BeginSnapshotGenerationReducer from "./begin_snapshot_generation_reducer"
 import CancelPortableImportReducer from "./cancel_portable_import_reducer";
 import CancelSceneGenerationReducer from "./cancel_scene_generation_reducer";
 import CastVoteReducer from "./cast_vote_reducer";
+import ClaimAdminReducer from "./claim_admin_reducer";
 import ClaimUploadCleanupReducer from "./claim_upload_cleanup_reducer";
 import ConfigureAdmissionReducer from "./configure_admission_reducer";
 import ConfigureArchiveWorkerReducer from "./configure_archive_worker_reducer";
 import ConfigureAuthReducer from "./configure_auth_reducer";
 import ConfigureResourcesReducer from "./configure_resources_reducer";
 import ConfigureRetentionReducer from "./configure_retention_reducer";
+import CreateAdminClaimReducer from "./create_admin_claim_reducer";
 import CreateBoardReducer from "./create_board_reducer";
 import CreateBoardWithSceneReducer from "./create_board_with_scene_reducer";
 import CreateFolderReducer from "./create_folder_reducer";
@@ -427,12 +429,14 @@ const reducersSchema = __reducers(
   __reducerSchema("cancel_portable_import", CancelPortableImportReducer),
   __reducerSchema("cancel_scene_generation", CancelSceneGenerationReducer),
   __reducerSchema("cast_vote", CastVoteReducer),
+  __reducerSchema("claim_admin", ClaimAdminReducer),
   __reducerSchema("claim_upload_cleanup", ClaimUploadCleanupReducer),
   __reducerSchema("configure_admission", ConfigureAdmissionReducer),
   __reducerSchema("configure_archive_worker", ConfigureArchiveWorkerReducer),
   __reducerSchema("configure_auth", ConfigureAuthReducer),
   __reducerSchema("configure_resources", ConfigureResourcesReducer),
   __reducerSchema("configure_retention", ConfigureRetentionReducer),
+  __reducerSchema("create_admin_claim", CreateAdminClaimReducer),
   __reducerSchema("create_board", CreateBoardReducer),
   __reducerSchema("create_board_with_scene", CreateBoardWithSceneReducer),
   __reducerSchema("create_folder", CreateFolderReducer),

@@ -42,3 +42,12 @@ Recent changes close the missing threaded-reply and server-clock gaps and comple
 - Complete Firefox/Safari and tablet/touch checks, a full keyboard/accessibility review, security testing, and crash/disk-full/account-recovery drills. Chromium smoke coverage does not establish these.
 
 The next implementation priorities are subscription fan-out, interrupted-import cleanup, and capacity and recovery tooling. Stage activation, cold storage, upload cleanup, reporting and quota rollback have isolated real-runtime coverage. Long-window retention and measured memory and disk growth remain release gates.
+
+## Browser tests that need work
+
+`npm run test:browser` runs the Playwright suite; six tests are marked `test.fixme` in `scripts/browser.spec.ts`, each with its reason:
+
+- Four tests (administrator inbox, checkpoints and resource controls, workspace management, workshop drafts) and the threaded-discussion timer test follow menus that have since moved. They need to be rewritten against the current interface.
+- "Two browsers collaborate" also found a real fault: when two people add a note at the same moment, the second save can be rejected, because Excalidraw re-measures an untouched text object after fonts load and Canvas saves that as an edit. It happened in roughly 1 run in 7. Ignoring re-measurement alone broke two other tests, so it needs a more careful fix.
+
+The `Checks` workflow in `.github/workflows` runs the type check, unit tests and account-service tests. It does not run the browser suite, which needs the SpacetimeDB and Rust toolchain and has only been run on Windows.

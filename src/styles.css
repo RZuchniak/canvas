@@ -12016,3 +12016,10 @@ body:has(.editor-shell) .toaster {
 .sidebar > .instance-switcher {
   margin-bottom: 4px;
 }
+
+.recovery-key {
+  display: block;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

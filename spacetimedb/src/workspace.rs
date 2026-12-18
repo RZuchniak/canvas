@@ -11,6 +11,14 @@ pub struct Enrollment {
     pub identity: Identity,
     pub role: String,
 }
+/// A one-time link that makes whoever opens it an instance administrator.
+/// Only the hash is stored; the operator creates it with the publisher key.
+#[spacetimedb::table(accessor=admin_claim)]
+pub struct AdminClaim {
+    #[primary_key]
+    pub token_hash: String,
+    pub expires_at: i64,
+}
 #[derive(SpacetimeType)]
 pub struct AdmissionView {
     pub invite_only: bool,
@@ -188,6 +196,57 @@ pub fn set_instance_account(
     } else {
         ctx.db.enrollment().insert(row);
     }
+    Ok(())
+}
+#[spacetimedb::reducer]
+pub fn create_admin_claim(
+    ctx: &ReducerContext,
+    token: String,
+    expires_at: i64,
+) -> Result<(), String> {
+    if ctx.db.operator().id().find(0).map(|o| o.identity) != Some(ctx.sender()) {
+        return Err("Database publisher only".into());
+    }
+    if token.len() < 32 || token.len() > 256 {
+        return Err("Use a random claim token of 32..256 bytes".into());
+    }
+    if expires_at <= now(ctx) || expires_at > now(ctx) + 7 * DAY {
+        return Err("A claim link must expire within 7 days".into());
+    }
+    // Only the newest link works, so an old one cannot linger.
+    for old in ctx.db.admin_claim().iter() {
+        ctx.db.admin_claim().token_hash().delete(old.token_hash);
+    }
+    ctx.db.admin_claim().insert(AdminClaim {
+        token_hash: token_hash(&token),
+        expires_at,
+    });
+    Ok(())
+}
+#[spacetimedb::reducer]
+pub fn claim_admin(ctx: &ReducerContext, token: String) -> Result<(), String> {
+    trusted(ctx)?;
+    bounded(&token, 256)?;
+    let claim = ctx
+        .db
+        .admin_claim()
+        .token_hash()
+        .find(token_hash(&token))
+        .ok_or("This administrator link was already used or is not valid")?;
+    if claim.expires_at <= now(ctx) {
+        ctx.db.admin_claim().token_hash().delete(claim.token_hash);
+        return Err("This administrator link has expired".into());
+    }
+    let row = Enrollment {
+        identity: ctx.sender(),
+        role: "admin".into(),
+    };
+    if ctx.db.enrollment().identity().find(ctx.sender()).is_some() {
+        ctx.db.enrollment().identity().update(row);
+    } else {
+        ctx.db.enrollment().insert(row);
+    }
+    ctx.db.admin_claim().token_hash().delete(claim.token_hash);
     Ok(())
 }
 #[spacetimedb::reducer]

@@ -149,6 +149,8 @@ The `publish` container is a one-shot job. It creates a persistent local publish
    docker compose exec -T database /app/admin-account.sh YOUR_64_HEX_IDENTITY admin
    ```
 
+   **Or use a one-time link** so nobody has to copy an identity. From the operator shell, run `docker compose exec -T database /app/admin-claim.sh https://YOUR_INSTANCE_ADDRESS [FRONTEND_URL] [HOURS]`. It prints a link that expires in 24 hours by default (at most 168). Open it in the browser that should become the administrator and choose **Become administrator**. The link works once, and making a new one cancels the previous link. Send it privately: whoever opens it first becomes an administrator.
+
 3. Refresh Canvas. Open **Manage workspaces and members**, create a workspace, then create a named member invitation. An optional account identity binds it to a particular account; otherwise the first signed-in recipient can redeem the single-use link. Links expire within 30 days and can be revoked before redemption. Send links privately. Account names alone are not verified identities.
 4. Members select the workspace, create private boards and share them with named workspace members. Membership alone reveals no private board. Folder records persist when empty and can be renamed or removed. Removing a folder keeps its boards.
 

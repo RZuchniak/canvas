@@ -33,7 +33,7 @@ docker cp "$proxy:/usr/bin/caddy" "$stage/bin/"
 chmod 0755 "$stage/bin/"*
 cp -R dist "$stage/"
 cp "$module" "$stage/canvas.wasm"
-cp deploy/database-start.sh deploy/publish.sh deploy/admin-account.sh deploy/demo-stack.sh \
+cp deploy/database-start.sh deploy/publish.sh deploy/admin-account.sh deploy/admin-claim.sh deploy/demo-stack.sh \
     deploy/canvas-demo.service deploy/canvas-demo-https.service deploy/Caddyfile "$stage/deploy/"
 cp deploy/routes/accounts.caddy "$stage/deploy/routes/"
 cp scripts/control-plane.mjs "$stage/scripts/"

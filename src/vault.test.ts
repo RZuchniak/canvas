@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { describe, afterEach, beforeEach, expect, test, vi, it } from "vitest";
 import {
   isPortableToken,
   removeRestoredKeys,
@@ -12,6 +12,9 @@ import {
   openVault,
   openVaultKey,
   sealVault,
+  createRecoveryKey,
+  deriveRecoveryKeys,
+  rewrapVaultKey,
 } from "./vault";
 
 const jwt = (claims: object) => `x.${btoa(JSON.stringify(claims))}.y`;
@@ -83,4 +86,30 @@ test("expiring sign-in tokens stay out of the vault", () => {
     false,
   );
   expect(isPortableToken("")).toBe(false);
+});
+
+describe("recovery key", () => {
+  it("reopens the same vault under a new password", async () => {
+    const email = "owner@example.invalid";
+    const old = await deriveAccountKeys(email, "first password");
+    const { protectedKey, vaultKey } = await createVaultKey(old.wrapKey, email);
+    const data = await sealVault(vaultKey, email, []);
+    const recovery = await deriveRecoveryKeys(createRecoveryKey());
+    const spare = await rewrapVaultKey(
+      old.wrapKey,
+      protectedKey,
+      recovery.wrapKey,
+      email,
+    );
+    const next = await deriveAccountKeys(email, "second password");
+    const renewed = await rewrapVaultKey(
+      recovery.wrapKey,
+      spare,
+      next.wrapKey,
+      email,
+    );
+    const reopened = await openVaultKey(next.wrapKey, renewed, email);
+    expect(await openVault(reopened, email, data)).toEqual([]);
+    await expect(deriveRecoveryKeys("too short")).rejects.toThrow("43");
+  }, 30_000);
 });

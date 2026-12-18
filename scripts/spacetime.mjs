@@ -1,12 +1,12 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { cli, run, wasm, work } from "./local.mjs";
 
 const command = process.argv[2];
 const endpoint =
   process.env.CANVAS_LOCAL_DATABASE_URL || "http://127.0.0.1:3000";
 const database = process.env.CANVAS_DATABASE || "canvas";
-const configDir = join(work, "cli");
+const configDir = join(resolve(process.env.CANVAS_STATE_DIR || work), "cli");
 if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(database))
   throw new Error("Invalid database name");
 

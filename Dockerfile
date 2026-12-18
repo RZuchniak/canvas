@@ -55,8 +55,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=spacetime-runtime /opt/spacetime /opt/spacetime
 RUN ln -s /opt/spacetime/spacetimedb-cli /usr/local/bin/spacetime
 COPY --from=module-build /build/target/wasm32-unknown-unknown/release/canvas_module.wasm /app/canvas.wasm
-COPY deploy/database-start.sh deploy/publish.sh deploy/admin-account.sh /app/
-RUN chmod +x /app/database-start.sh /app/publish.sh /app/admin-account.sh
+COPY deploy/database-start.sh deploy/publish.sh deploy/admin-account.sh deploy/admin-claim.sh /app/
+RUN chmod +x /app/database-start.sh /app/publish.sh /app/admin-account.sh /app/admin-claim.sh
 USER spacetime
 ENTRYPOINT ["/app/database-start.sh"]
 

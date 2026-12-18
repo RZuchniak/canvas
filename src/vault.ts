@@ -124,6 +124,58 @@ export async function openVaultKey(
   );
 }
 
+/** Re-locks the same vault key, so the vault itself need not be re-encrypted. */
+export async function rewrapVaultKey(
+  from: CryptoKey,
+  protectedKey: string,
+  to: CryptoKey,
+  email: string,
+) {
+  const context = `key:${accountEmail(email)}`;
+  return seal(to, await open(from, protectedKey, context), context);
+}
+
+/** Shown to the owner once. It is random, so it needs no password stretching. */
+export const createRecoveryKey = () =>
+  encode(crypto.getRandomValues(new Uint8Array(32)));
+
+export async function deriveRecoveryKeys(recoveryKey: string) {
+  const value = recoveryKey.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value))
+    throw new Error("Enter the whole recovery key: 43 characters.");
+  const source = await crypto.subtle.importKey(
+    "raw",
+    decode(value) as BufferSource,
+    "HKDF",
+    false,
+    ["deriveBits", "deriveKey"],
+  );
+  const hkdf = (info: string) => ({
+    name: "HKDF",
+    hash: "SHA-256",
+    salt: new Uint8Array(),
+    info: text.encode(info),
+  });
+  return {
+    recoveryAuthKey: encode(
+      new Uint8Array(
+        await crypto.subtle.deriveBits(
+          hkdf("canvas-recovery-auth"),
+          source,
+          256,
+        ),
+      ),
+    ),
+    wrapKey: await crypto.subtle.deriveKey(
+      hkdf("canvas-recovery-wrap"),
+      source,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"],
+    ),
+  };
+}
+
 export function sealVault(
   vaultKey: CryptoKey,
   email: string,

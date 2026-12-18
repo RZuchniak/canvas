@@ -270,3 +270,100 @@ test("Canvas accounts keep an opaque key vault and upgrade password accounts onc
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("Canvas accounts change and recover passwords without reading the vault", async () => {
+  const server = controlPlane({ path: ":memory:", demo: true });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const request = async (method, endpoint, input, token) => {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/control/v1/${endpoint}`,
+      {
+        method,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(input ? { "Content-Type": "application/json" } : {}),
+        },
+        body: input && JSON.stringify(input),
+      },
+    );
+    return { status: response.status, body: await response.json() };
+  };
+  const wrapped = (fill) => `v1.${"a".repeat(16)}.${fill.repeat(64)}`;
+  const email = "recover@example.invalid";
+  const key = (fill) => fill.repeat(43);
+  const signIn = (authKey) => request("POST", "sign-in", { email, authKey });
+  try {
+    const first = (
+      await request("POST", "sign-up", {
+        email,
+        authKey: key("A"),
+        protectedKey: wrapped("a"),
+      })
+    ).body;
+    assert.equal(first.recovery, false);
+    const second = (await signIn(key("A"))).body;
+
+    const change = {
+      authKey: key("Z"),
+      newAuthKey: key("B"),
+      protectedKey: wrapped("b"),
+    };
+    assert.equal(
+      (await request("PUT", "password", change, first.token)).status,
+      403,
+    );
+    const changed = await request(
+      "PUT",
+      "password",
+      { ...change, authKey: key("A") },
+      first.token,
+    );
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.protectedKey, wrapped("b"));
+    for (const old of [first.token, second.token])
+      assert.equal(
+        (await request("GET", "account", undefined, old)).status,
+        401,
+      );
+    assert.equal((await signIn(key("A"))).status, 401);
+
+    const proof = { email, recoveryAuthKey: key("R") };
+    assert.equal((await request("POST", "recovery-key", proof)).status, 401);
+    const enrolled = await request(
+      "PUT",
+      "recovery",
+      {
+        authKey: key("B"),
+        recoveryAuthKey: key("R"),
+        protectedKey: wrapped("r"),
+      },
+      changed.body.token,
+    );
+    assert.equal(enrolled.body.recovery, true);
+    assert.equal(
+      (await request("POST", "recovery-key", proof)).body.protectedKey,
+      wrapped("r"),
+    );
+    const reset = { authKey: key("C"), protectedKey: wrapped("c") };
+    assert.equal(
+      (
+        await request("POST", "recover", {
+          ...proof,
+          ...reset,
+          recoveryAuthKey: key("S"),
+        })
+      ).status,
+      401,
+    );
+    const recovered = await request("POST", "recover", { ...proof, ...reset });
+    assert.equal(recovered.status, 200);
+    assert.equal(
+      (await request("GET", "account", undefined, changed.body.token)).status,
+      401,
+    );
+    assert.equal((await signIn(key("C"))).body.protectedKey, wrapped("c"));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

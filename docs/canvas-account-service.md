@@ -10,6 +10,8 @@ A browser's access to a backend is a database identity token kept in that browse
 - **Encryption.** A random AES-256-GCM vault key is stored wrapped by the wrapping key, and encrypts the list of backend tokens.
 - **Locking.** The decrypted vault is held in memory. After a reload, enter the password again to save, forget or restore keys.
 - **Restoring.** Unlocking adds keys the browser does not have. If the browser already has a different identity for a backend, it is replaced only when the user selects **Use saved key**; the old token is kept under `canvas.token-backup:` in browser storage.
+- **Changing the password** needs the current one. The browser re-wraps the same vault key under the new password, so the vault itself is not re-encrypted, and the service ends every other sign-in.
+- **Recovery key.** **Create recovery key** generates 32 random bytes in the browser and shows them once as 43 characters. The browser derives a second sign-in key and wrapping key from it with HKDF. The service stores a scrypt hash of that sign-in key and a second wrapped copy of the vault key. With the email address and recovery key, **Forgot your password?** sets a new password and keeps the saved keys; it ends all other sign-ins. Creating a new recovery key replaces the old one. The recovery key is not stored in the browser, so Canvas cannot show it again.
 - **Signing out** removes the tokens that the vault brought to that browser.
 - **Older accounts** send the password once more at their next sign-in, and are then converted. An older account service cannot sign in a converted account, so restore `accounts.sqlite` from a backup if you roll the service back.
 
@@ -17,8 +19,8 @@ What this does not protect:
 
 - A stolen account database can be attacked by guessing passwords. A weak password can be found.
 - Whoever serves the frontend can change its code and capture passwords or tokens.
-- A forgotten password loses the vault. There is no reset or recovery key. Browsers that already hold the tokens keep working, and a backend's operator or board owners can grant a new identity access.
-- A vault token grants that identity until the backend revokes its access. Changing the account password is not supported.
+- Without a recovery key, a forgotten password loses the vault. Anyone who holds the recovery key and the email address can take over the account, so keep it somewhere private. Browsers that already hold the tokens keep working, and a backend's operator or board owners can grant a new identity access.
+- A vault token grants that identity until the backend revokes its access.
 - Only the database's own identities are stored. Sign-in tokens from an identity provider expire and are left out.
 
 ## Explore locally

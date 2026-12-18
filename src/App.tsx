@@ -2410,8 +2410,12 @@ function InstanceInviteDialog({
           <p>
             {invite.kind === "organization"
               ? "View all active boards on "
-              : `Join a ${invite.kind} on `}
+              : invite.kind === "admin"
+                ? "Become an administrator of "
+                : `Join a ${invite.kind} on `}
             <strong>{invite.origin}</strong>.
+            {invite.kind === "admin" &&
+              " The link works once; administrators manage accounts, workspaces and limits."}
           </p>
           {!state.displayName && (
             <label className="field">
@@ -2463,7 +2467,11 @@ function InstanceInviteDialog({
               })
             }
           >
-            {busy ? "Joining…" : `Join ${invite.kind}`}
+            {busy
+              ? "Joining…"
+              : invite.kind === "admin"
+                ? "Become administrator"
+                : `Join ${invite.kind}`}
           </button>
         )}
       </div>

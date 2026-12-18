@@ -70,7 +70,7 @@ npm run test:browser
 npm run test:recovery
 ```
 
-Integration/browser tests require the local database, companion and Vite processes. Browser tests also require Playwright's Chromium installation. From a PowerShell session, `. ./scripts/env.ps1` exposes the local Rust tools; then run `cargo test --manifest-path companion/Cargo.toml`. The isolated native recovery rehearsal (`npm run test:recovery`) uses new ignored test data and alternate ports, retaining artifacts while leaving the development database untouched; see [scope and prerequisites](docs/self-hosting.md#isolated-native-recovery-rehearsal). Recovery validation tests use `python scripts/backup_test.py` (or `python3` on Linux).
+`npm run test:browser` starts its own empty local stack under `work/e2e-state` (after `npm run build:all`) and runs the Playwright suite against it, leaving the development database untouched. Integration/browser tests require the local database, companion and Vite processes. Browser tests also require Playwright's Chromium installation. From a PowerShell session, `. ./scripts/env.ps1` exposes the local Rust tools; then run `cargo test --manifest-path companion/Cargo.toml`. The isolated native recovery rehearsal (`npm run test:recovery`) uses new ignored test data and alternate ports, retaining artifacts while leaving the development database untouched; see [scope and prerequisites](docs/self-hosting.md#isolated-native-recovery-rehearsal). Recovery validation tests use `python scripts/backup_test.py` (or `python3` on Linux).
 
 ## License
 
