@@ -2915,3 +2915,78 @@ test("an administrator link works once and only for the newest link", async ({
   );
   await again.context.close();
 });
+
+test("two people type into the same text at once and both keep their words", async ({
+  browser,
+}) => {
+  const [owner, editor] = await Promise.all([
+    actor("First typist"),
+    actor("Second typist"),
+  ]);
+  const board = randomUUID();
+  await call(owner, "create_board", [board, "Typing together"]);
+  await call(owner, "grant_member", [
+    board,
+    ["0x" + editor.identity],
+    "editor",
+  ]);
+  const a = await session(browser, owner, board);
+  await a.page.getByRole("button", { name: "Add sticky note" }).click();
+  await expect(a.page.locator(".save-state.is-saved")).toBeVisible();
+  const b = await session(browser, editor, board);
+  const storedText = async () =>
+    (
+      await rows(
+        owner,
+        `SELECT json FROM board_elements WHERE board_id='${board}'`,
+      )
+    )
+      .map((row: string[]) => JSON.parse(row[0]))
+      .find((element: { type: string }) => element.type === "text")?.text;
+  const open = async (page: typeof a.page) => {
+    await page.getByRole("button", { name: /^Type together:/ }).click();
+    const box = page.getByLabel("Shared text", { exact: true });
+    await expect(box).toBeEnabled();
+    return box;
+  };
+  for (const page of [a.page, b.page])
+    await page.getByRole("button", { name: "Frames and objects" }).click();
+  const first = await open(a.page);
+  await first.fill("middle");
+  await expect.poll(storedText).toBe("middle");
+  const second = await open(b.page);
+  await expect(second).toHaveValue("middle");
+
+  await first.press("Home");
+  await second.press("End");
+  // Both type at the same time, each at their own end of the text.
+  await Promise.all([
+    first.pressSequentially("alpha one two three ", { delay: 40 }),
+    second.pressSequentially(" omega four five six", { delay: 40 }),
+  ]);
+  const merged = "alpha one two three middle omega four five six";
+  await expect(first).toHaveValue(merged);
+  await expect(second).toHaveValue(merged);
+  await expect.poll(storedText).toBe(merged);
+  for (const page of [a.page, b.page])
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+  await a.page.getByRole("button", { name: "Done", exact: true }).click();
+  await b.page.getByRole("button", { name: "Done", exact: true }).click();
+
+  // The board stays quiet afterwards: nothing rewrites the merged text.
+  await a.page.waitForTimeout(3000);
+  expect(await storedText()).toBe(merged);
+  for (const page of [a.page, b.page])
+    await expect(page.locator(".save-state.is-saved")).toBeVisible();
+
+  // An ordinary edit replaces the text; the next shared box starts from it.
+  await editNote(a.page, "replaced");
+  await expect.poll(storedText).toBe("replaced");
+  const again = await open(b.page);
+  await expect(again).toHaveValue("replaced");
+  await again.press("End");
+  await again.pressSequentially("!", { delay: 40 });
+  await expect.poll(storedText).toBe("replaced!");
+  await a.context.close();
+  await b.context.close();
+});

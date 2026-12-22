@@ -1,0 +1,21 @@
+[package]
+edition = "2018"
+rust-version = "1.63"
+name = "fastrand"
+version = "2.5.0"
+authors = ["Stjepan Glavina <stjepang@gmail.com>"]
+description = "fastrand 2.5.0 with the browser-entropy dependency removed (Canvas module patch)"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/smol-rs/fastrand"
+
+[features]
+alloc = []
+default = ["std"]
+# Upstream's `js` feature pulls getrandom, whose wasm32-unknown-unknown build imports
+# browser functions that a SpacetimeDB module cannot provide. yrs force-enables `js`.
+js = ["std"]
+std = ["alloc"]
+
+[lib]
+name = "fastrand"
+path = "src/lib.rs"

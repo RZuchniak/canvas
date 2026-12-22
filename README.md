@@ -60,6 +60,10 @@ Use the [independent shared frontend deployment](docs/self-hosting.md#run-the-sh
 
 Add frames around the material you want to share, then open **Board menu → Print frames / PDF**. Choose the frames and click **Prepare preview**, then **Print / Save PDF** to open your browser's print dialog. Each selected frame fits one landscape page, in board order. Images are embedded after authenticated loading; an image-loading failure blocks the preview so it can be retried. Viewers can export boards they can access. Prepare the preview again to include later edits.
 
+## Type together
+
+Several people can type into one text object at once; see [Typing together](docs/typing-together.md).
+
 ## Check changes
 
 ```sh

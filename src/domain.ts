@@ -136,6 +136,12 @@ export interface Draft {
   authorId: string;
   body: string;
 }
+export interface TextDoc {
+  boardId: string;
+  elementId: string;
+  epoch: number;
+  state: Uint8Array;
+}
 export interface CanvasState {
   invitationEntry?: boolean;
   backendDownload?: boolean;
@@ -227,6 +233,8 @@ export interface CanvasState {
   invitations: Invitation[];
   presence: Presence[];
   editLeases: EditLease[];
+  /** Merge histories of text objects that have been typed on together. */
+  textDocs: TextDoc[];
   workshops: Workshop[];
   votes: Vote[];
   privateVotingAvailable: boolean;
@@ -261,6 +269,14 @@ export interface CanvasActions {
   selectWorkspace(id: string): void;
   activateGeneration(boardId: string, generationId: string): Promise<void>;
   cancelGeneration(boardId: string, generationId: string): Promise<void>;
+  /** Send typing to the server's merge history; an empty update only asks for the history. */
+  mergeText(
+    boardId: string,
+    elementId: string,
+    sessionId: string,
+    epoch: number,
+    update: Uint8Array,
+  ): Promise<void>;
   recoverWorkspaceBoard(id: string, identity: string): Promise<void>;
   transferWorkspaceOwnership(id: string, identity: string): Promise<void>;
   createWorkspace(name: string): Promise<void>;

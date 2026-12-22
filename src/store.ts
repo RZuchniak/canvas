@@ -115,6 +115,7 @@ let state: CanvasState = {
   invitations: [],
   presence: [],
   editLeases: [],
+  textDocs: [],
   workshops: [],
   votes: [],
   privateVotingAvailable: false,
@@ -483,6 +484,12 @@ function refresh() {
       identity: id(r.identity),
       expiresAt: num(r.expiresAt),
     })) as CanvasState["editLeases"],
+    textDocs: filter("boardTextDocs").map((r) => ({
+      boardId: r.boardId,
+      elementId: r.elementId,
+      epoch: num(r.epoch),
+      state: r.state,
+    })) as CanvasState["textDocs"],
     workshops: filter("boardWorkshops").map((r) => ({
       ...r,
       timerEndsAt: num(r.timerEndsAt),
@@ -523,6 +530,7 @@ function refresh() {
       selectedBoardId: null,
       elements: [],
       editLeases: [],
+  textDocs: [],
       comments: [],
       commentReplies: [],
       snapshots: [],
@@ -1006,6 +1014,7 @@ function clearContent() {
     invitations: [],
     presence: [],
     editLeases: [],
+  textDocs: [],
     workshops: [],
     votes: [],
     privateVotingAvailable: false,
@@ -1236,6 +1245,7 @@ const boardViews = [
   "board_leases",
   "board_edit_leases",
   "board_field_leases",
+  "board_text_docs",
   "my_scene_generations",
 ];
 function selectBoard(boardId: string | null) {
@@ -1251,6 +1261,7 @@ function selectBoard(boardId: string | null) {
     boardLoaded: false,
     offline: null,
     editLeases: [],
+  textDocs: [],
     elements: [],
     comments: [],
     commentReplies: [],
@@ -2445,6 +2456,21 @@ export const actions: CanvasActions = {
   selectBoard,
   activateGeneration: (boardId, generationId) =>
     invoke("activateSceneGeneration", { boardId, generationId, ...op() }),
+  // Not journaled: updates are idempotent and the text box keeps them until accepted.
+  mergeText: (boardId, elementId, sessionId, epoch, update) =>
+    invoke(
+      "mergeText",
+      {
+        boardId,
+        generationId: boardGeneration(boardId),
+        sessionId,
+        elementId,
+        epoch,
+        update,
+        ...op(),
+      },
+      true,
+    ),
   cancelGeneration: (boardId, generationId) =>
     invoke("cancelSceneGeneration", { boardId, generationId }),
   recoverWorkspaceBoard: (boardId, identity) =>

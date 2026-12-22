@@ -15,7 +15,7 @@ A board that is already open stays editable when the connection drops. The serve
 - Edits are sent when their board is next open. Other boards with waiting edits show no reminder.
 - At most 500 changed objects per board can wait.
 - Undo, redo, comments, image uploads and other actions still need a connection.
-- Text typed by two people into the same object is a clash to choose between, not a merge.
+- Offline, text typed by two people into the same object is a clash to choose between, not a merge. ([Typing together](typing-together.md) merges it while both are connected.)
 - Edit leases are not held while disconnected.
 - A connection lost while a save is in flight uses the existing interrupted-command recovery, which pauses editing until it is resolved.
 - Clearing browser storage discards waiting edits.

@@ -106,6 +106,7 @@ let state: CanvasState = {
   selectedWorkspaceId: "",
   orphanBoards: [],
   sceneGenerations: [],
+  textDocs: [],
   admission: { inviteOnly: false, admitted: true, admin: true, blocked: false },
   workspaces: [],
   members: [],
@@ -663,6 +664,7 @@ export const actions: CanvasActions = {
   },
   async activateGeneration() {},
   async cancelGeneration() {},
+  mergeText: () => unsupported("Typing together"),
   recoverWorkspaceBoard: () => unsupported("Board recovery"),
   async transferWorkspaceOwnership(id, identity) {
     emit({

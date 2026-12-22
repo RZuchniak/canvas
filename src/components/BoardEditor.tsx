@@ -68,6 +68,7 @@ import type {
   ElementRecord,
 } from "../domain";
 import { Modal, initial } from "../App";
+import { TextTogether } from "./TextTogether";
 import { BoardPanels } from "./BoardPanels";
 import {
   CommentLayer,
@@ -172,6 +173,7 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
   } | null>(null);
   const [savingText, setSavingText] = useState(false);
   const dialogTextId = useRef<string | null>(null);
+  const [togetherId, setTogetherId] = useState<string | null>(null);
   const gestureTargets = useRef(new Map<string, number>());
   const [following, setFollowing] = useState(true);
   const imageRef = useRef<HTMLInputElement>(null);
@@ -1724,6 +1726,16 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
                               Edit
                             </button>
                           )}
+                          {editable && e.type === "text" && !e.locked && (
+                            <button
+                              className="text-button"
+                              aria-label={`Type together: ${String(e.text).slice(0, 100)}`}
+                              disabled={!online}
+                              onClick={() => setTogetherId(e.id)}
+                            >
+                              Type together
+                            </button>
+                          )}
                           {state.editLeases
                             .filter(
                               (lease) =>
@@ -1875,6 +1887,21 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
           e.target.value = "";
         }}
       />
+      {togetherId && (
+        <TextTogether
+          key={togetherId}
+          boardId={board.id}
+          elementId={togetherId}
+          text={textOf(state.elements, togetherId)}
+          row={state.textDocs.find(
+            (doc) => doc.boardId === board.id && doc.elementId === togetherId,
+          )}
+          online={online}
+          sessionId={getLeaseManager().sessionId}
+          mergeText={actions.mergeText}
+          close={() => setTogetherId(null)}
+        />
+      )}
       {textDialog && (
         <Modal
           title="Edit object text"
@@ -2017,6 +2044,11 @@ export function BoardEditor({ board, state, actions, onSettings }: Props) {
       )}
     </div>
   );
+}
+/** The text of a live object on the board; undefined once it is deleted. */
+function textOf(records: readonly ElementRecord[], id: string) {
+  const record = records.find((record) => record.id === id && !record.deleted);
+  return record ? String(JSON.parse(record.json).text ?? "") : undefined;
 }
 const ROLE_LABEL: Record<string, string> = {
   owner: "Owner",

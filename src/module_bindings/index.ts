@@ -75,6 +75,7 @@ import EndVotingReducer from "./end_voting_reducer";
 import FinalizePortableImportReducer from "./finalize_portable_import_reducer";
 import GrantMemberReducer from "./grant_member_reducer";
 import ImportSceneReducer from "./import_scene_reducer";
+import MergeTextReducer from "./merge_text_reducer";
 import MoveBoardWorkspaceReducer from "./move_board_workspace_reducer";
 import PresentFrameReducer from "./present_frame_reducer";
 import RecoverWorkspaceBoardReducer from "./recover_workspace_board_reducer";
@@ -136,6 +137,7 @@ import BoardInvitationsRow from "./board_invitations_table";
 import BoardLeasesRow from "./board_leases_table";
 import BoardPresenceRow from "./board_presence_table";
 import BoardSnapshotsRow from "./board_snapshots_table";
+import BoardTextDocsRow from "./board_text_docs_table";
 import BoardVoteResultsRow from "./board_vote_results_table";
 import BoardVotesRow from "./board_votes_table";
 import BoardWorkshopsRow from "./board_workshops_table";
@@ -272,6 +274,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, BoardSnapshotsRow),
+  boardTextDocs: __table({
+    name: 'board_text_docs',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, BoardTextDocsRow),
   boardVoteResults: __table({
     name: 'board_vote_results',
     indexes: [
@@ -450,6 +459,7 @@ const reducersSchema = __reducers(
   __reducerSchema("finalize_portable_import", FinalizePortableImportReducer),
   __reducerSchema("grant_member", GrantMemberReducer),
   __reducerSchema("import_scene", ImportSceneReducer),
+  __reducerSchema("merge_text", MergeTextReducer),
   __reducerSchema("move_board_workspace", MoveBoardWorkspaceReducer),
   __reducerSchema("present_frame", PresentFrameReducer),
   __reducerSchema("recover_workspace_board", RecoverWorkspaceBoardReducer),
@@ -531,6 +541,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "board_presence": Omit<typeof tablesSchema.schemaType.tables["boardPresence"], "accessorName"> & { readonly accessorName: "board_presence" };
     /** @deprecated Use `boardSnapshots` instead. This alias will be removed in the next major version. */
     readonly "board_snapshots": Omit<typeof tablesSchema.schemaType.tables["boardSnapshots"], "accessorName"> & { readonly accessorName: "board_snapshots" };
+    /** @deprecated Use `boardTextDocs` instead. This alias will be removed in the next major version. */
+    readonly "board_text_docs": Omit<typeof tablesSchema.schemaType.tables["boardTextDocs"], "accessorName"> & { readonly accessorName: "board_text_docs" };
     /** @deprecated Use `boardVoteResults` instead. This alias will be removed in the next major version. */
     readonly "board_vote_results": Omit<typeof tablesSchema.schemaType.tables["boardVoteResults"], "accessorName"> & { readonly accessorName: "board_vote_results" };
     /** @deprecated Use `boardVotes` instead. This alias will be removed in the next major version. */
@@ -603,6 +615,7 @@ const tableAccessorAliases = {
   "board_leases": "boardLeases",
   "board_presence": "boardPresence",
   "board_snapshots": "boardSnapshots",
+  "board_text_docs": "boardTextDocs",
   "board_vote_results": "boardVoteResults",
   "board_votes": "boardVotes",
   "board_workshops": "boardWorkshops",
@@ -674,6 +687,8 @@ export type DbView = __DbViewBase & {
   readonly "board_presence": __DbViewBase["boardPresence"];
   /** @deprecated Use `boardSnapshots` instead. This alias will be removed in the next major version. */
   readonly "board_snapshots": __DbViewBase["boardSnapshots"];
+  /** @deprecated Use `boardTextDocs` instead. This alias will be removed in the next major version. */
+  readonly "board_text_docs": __DbViewBase["boardTextDocs"];
   /** @deprecated Use `boardVoteResults` instead. This alias will be removed in the next major version. */
   readonly "board_vote_results": __DbViewBase["boardVoteResults"];
   /** @deprecated Use `boardVotes` instead. This alias will be removed in the next major version. */
@@ -748,6 +763,8 @@ export type Tables = __TablesBase & {
   readonly "board_presence": __TablesBase["boardPresence"];
   /** @deprecated Use `boardSnapshots` instead. This alias will be removed in the next major version. */
   readonly "board_snapshots": __TablesBase["boardSnapshots"];
+  /** @deprecated Use `boardTextDocs` instead. This alias will be removed in the next major version. */
+  readonly "board_text_docs": __TablesBase["boardTextDocs"];
   /** @deprecated Use `boardVoteResults` instead. This alias will be removed in the next major version. */
   readonly "board_vote_results": __TablesBase["boardVoteResults"];
   /** @deprecated Use `boardVotes` instead. This alias will be removed in the next major version. */

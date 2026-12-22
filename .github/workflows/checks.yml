@@ -17,3 +17,4 @@ jobs:
       - run: npx tsc -b
       - run: npm test
       - run: node --test scripts/control-plane.test.mjs
+      - run: cargo test --locked --manifest-path crates/text-merge/Cargo.toml

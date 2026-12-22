@@ -14,6 +14,7 @@ include!("uploads.rs");
 include!("resources.rs");
 include!("organization.rs");
 include!("portable_import.rs");
+include!("text_merge.rs");
 #[spacetimedb::table(accessor=retention)]
 pub struct Retention {
     #[primary_key]

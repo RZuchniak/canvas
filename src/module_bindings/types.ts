@@ -535,6 +535,15 @@ export const SnapshotView = __t.object("SnapshotView", {
 });
 export type SnapshotView = __Infer<typeof SnapshotView>;
 
+export const TextDoc = __t.object("TextDoc", {
+  id: __t.string(),
+  boardId: __t.string(),
+  elementId: __t.string(),
+  epoch: __t.u32(),
+  state: __t.byteArray(),
+});
+export type TextDoc = __Infer<typeof TextDoc>;
+
 export const TickSchedule = __t.object("TickSchedule", {
   scheduledId: __t.u64(),
   scheduledAt: __t.scheduleAt(),
