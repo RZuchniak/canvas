@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID, scryptSync } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { controlPlane } from "./control-plane.mjs";
+
+// work/ is ignored by Git, so a fresh checkout does not have it.
+await mkdir(new URL("../work/", import.meta.url), { recursive: true });
 
 test("Canvas accounts scope saved backends and debit only successful AI previews", async () => {
   const directory = await mkdtemp(
